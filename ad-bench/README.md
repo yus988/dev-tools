@@ -102,6 +102,7 @@ python adscope.py --data <folder> --port 8195 --no-open
 |---|---|---|
 | `POST /api/mark` | `{"text": "当てた", "kind": "voice", "step": "vsys"}`（`step` は省ける） | 印: id、時刻、text、kind、step と、その時点のチャンネルごとの `now` / 平均 / 最小 / 最大。`runs/marks.jsonl` にも追記する |
 | `GET /api/marks?since=<id>` | | `id` より後の印 |
+| `GET /api/voice?since=<id>` | | ページの音声認識の記録（開始・終了・エラー、聞き取った言葉と受け付けたか・その理由、使っているマイクと入力の大きさ、読み上げの開始・終了）。声が通らない時に、画面を見ずに原因を調べる。最後の 600 件をメモリに持つ |
 | `POST /api/say` | `{"text": "プローブを当ててください"}` | `{id, text, time}`。ページは帯で出し、読み上げる（読み上げ ON のとき）。`GET /api/frame` は最新のものを `say` で持つ |
 | `GET /api/procedures` | | `procedures/*.json`: name、title、board、steps、`problems`（確かめた結果のエラー、日本語） |
 | `GET /api/procedures/<name>` | | 確かめた手順。すべてのプローブを解決したもの（`ref`、`pad`、`net`、`side`、`px`）、基板の `sides`、`problems` |

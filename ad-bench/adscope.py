@@ -12,6 +12,7 @@ procedures/ and runs/; nothing in this script is board- or project-specific.
 API (see README.md): GET /api/status /api/frame /api/measure,
 POST /api/config /api/run /api/stop /api/single /api/save /api/record
 /api/connect /api/quit, voice marks: POST /api/mark, GET /api/marks?since=<id>, spoken prompts: POST /api/say,
+the page's speech-recognition log: POST /api/voice, GET /api/voice?since=<id>,
 and guided probing: GET /api/procedures[/<name>], GET|POST /api/procedure/state,
 GET /boards/<board>/<file>.
 """
@@ -644,6 +645,35 @@ def marks_since(since):
         return [m for m in MARKS if m['id'] > since]
 
 
+# ---- voice log
+# The page reports what its speech recognition and read-aloud do (start, end,
+# error, every transcript and why it was or was not taken, the microphone in
+# use and its level) so the agent can see why a spoken command did not work
+# without looking at the person's screen. Memory only, last VOICE_KEEP events.
+VOICE = []
+VOICE_SEQ = [0]
+VOICE_LOCK = threading.Lock()
+VOICE_KEEP = 600
+
+
+def add_voice(body):
+    ev = {k: (str(v)[:200] if isinstance(v, str) else v) for k, v in body.items()
+          if k in ('event', 'text', 'error', 'why', 'conf', 'mic', 'peak', 'paused', 'tts', 'step')}
+    if not ev.get('event'):
+        raise ValueError('need event')
+    with VOICE_LOCK:
+        VOICE_SEQ[0] += 1
+        ev.update({'id': VOICE_SEQ[0], 'time': round(time.time(), 2)})
+        VOICE.append(ev)
+        del VOICE[:-VOICE_KEEP]
+        return {'id': ev['id']}
+
+
+def voice_since(since):
+    with VOICE_LOCK:
+        return [v for v in VOICE if v['id'] > since]
+
+
 # ---- guided probing
 # A procedure (procedures/<name>.json) is data only: steps that say where to put
 # the probe on a board mapped by boardmap.py (boards/<board>/pads.json) and how to
@@ -956,6 +986,10 @@ class Handler(BaseHTTPRequestHandler):
             q = self.path.partition('?')[2]
             since = int(dict(kv.partition('=')[::2] for kv in q.split('&') if kv).get('since') or 0)
             self._send(200, {'marks': marks_since(since)})
+        elif path == '/api/voice':
+            q = self.path.partition('?')[2]
+            since = int(dict(kv.partition('=')[::2] for kv in q.split('&') if kv).get('since') or 0)
+            self._send(200, {'voice': voice_since(since)})
         elif path == '/api/procedures':
             self._send(200, {'procedures': list_procedures()})
         elif path.startswith('/api/procedures/'):
@@ -1009,6 +1043,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, add_mark(sc, body))
             elif path == '/api/say':
                 self._send(200, add_say(body))
+            elif path == '/api/voice':
+                self._send(200, add_voice(body))
             elif path == '/api/procedure/state':
                 self._send(200, set_proc_state(body))
             elif path == '/api/quit':

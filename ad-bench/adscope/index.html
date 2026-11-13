@@ -419,9 +419,17 @@ async function devInfo() {
 // ---- voice marks: say "当てた" / "OK" / "次" / "記録" while both hands hold the probes.
 // Chrome / Edge Web Speech API (the browser sends the audio to its speech service).
 const MIC_KEY = 'adscope.mic';
-const MARK_WORDS = /当て|あて|アテ|OK|オッケー|おっけー|オーケー|出ました|でました|次|つぎ|記録|きろく|はい|お願い/i;
+const MARK_WORDS = /当て|あて|アテ|宛て|当た|OK|オッケー|おっけー|オーケー|出ました|でました|次|つぎ|記録|きろく|はい|お願い/i;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, micOn = false, markTimer = null, recPaused = false;
+let rec = null, micOn = false, markTimer = null, recPaused = false, recActive = false;
+// Tell the server what the recogniser does (GET /api/voice), so the agent can
+// see why a spoken command was not taken without looking at this screen.
+function vlog(event, extra) {
+  let st = {};
+  try { st = { paused: recPaused, tts: Date.now() < ttsBusyUntil, step: P.cur }; } catch (e) { /* still loading */ }
+  fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event, ...st, ...extra }) }).catch(() => { /* server gone: tick reports it */ });
+}
 // Mic level meter: shows whether the browser actually gets audio from the mic.
 let meter = null;
 async function startMeter() {
@@ -431,19 +439,24 @@ async function startMeter() {
     const ac = new AudioContext(), an = ac.createAnalyser(); an.fftSize = 512;
     ac.createMediaStreamSource(stream).connect(an);
     const buf = new Uint8Array(an.fftSize);
-    meter = { stream, ac, raf: 0 };
+    meter = { stream, ac, raf: 0, timer: 0, peak: 0 };
+    // The microphone the browser picked (it may be a virtual device rather than the real mic).
+    vlog('mic', { mic: (stream.getAudioTracks()[0] || {}).label || '?' });
+    meter.timer = setInterval(() => { vlog('level', { peak: meter.peak }); meter.peak = 0; }, 5000);
     const loop = () => {
       an.getByteTimeDomainData(buf);
       let peak = 0; for (const b of buf) peak = Math.max(peak, Math.abs(b - 128));
+      meter.peak = Math.max(meter.peak, peak);
       $('lvl').firstElementChild.style.width = Math.min(100, peak / 64 * 100) + '%';
       meter.raf = requestAnimationFrame(loop);
     };
     loop();
-  } catch (e) { $('heard').textContent = 'マイクを開けません: ' + e.name; }
+  } catch (e) { $('heard').textContent = 'マイクを開けません: ' + e.name; vlog('mic', { error: e.name }); }
 }
 function stopMeter() {
   if (!meter) return;
-  cancelAnimationFrame(meter.raf); meter.stream.getTracks().forEach(t => t.stop()); meter.ac.close(); meter = null;
+  cancelAnimationFrame(meter.raf); clearInterval(meter.timer);
+  meter.stream.getTracks().forEach(t => t.stop()); meter.ac.close(); meter = null;
   $('lvl').firstElementChild.style.width = '0';
 }
 function setMic(on) {
@@ -463,33 +476,57 @@ async function sendMark(text) {
   if (!m) return;
   showMark(`✔ #${m.id} 「${text}」 ` + m.channels.map(c => `${c.name} ${fmtV(c.mean, c.unit || 'V')}`).join(' / '));
 }
+// Act on one final transcript; returns why it was or was not taken (for the voice log).
+function takeVoice(text) {
+  if (recPaused || Date.now() < ttsBusyUntil) { $('heard').textContent = '（読み上げ中は無視）' + text; return 'tts'; }
+  // Commands are short words; a long transcript is someone talking (or the
+  // page's own read-aloud picked up by the mic), never a command.
+  if (text.replace(/\s/g, '').length > 14) { $('heard').textContent = '（長い発話は無視）' + text; return 'long'; }
+  $('heard').textContent = '聞き取り: ' + text;
+  // A selected procedure is always running; 「最初から」 (or 「開始」) restarts it from the chosen step.
+  if (/最初から|さいしょから|開始|かいし|スタート/.test(text) && P.def) { procStart(); return 'restart'; }
+  const cmd = P.running ? procCommand(text) : null;
+  if (cmd) { procVoice(text, cmd); return 'cmd ' + cmd; }
+  if (MARK_WORDS.test(text)) { sendMark(text); return 'mark'; }
+  $('heard').textContent = '聞き取り（合う言葉なし）: ' + text;
+  return 'no word';
+}
 if (!SR) {
   $('bMic').disabled = true; $('bMic').title = 'このブラウザは音声認識に対応していません（Chrome か Edge で開いてください）';
 } else {
-  rec = new SR(); rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = false;
+  // Interim results only show on screen that the browser hears something; commands come from final results.
+  rec = new SR(); rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true;
   rec.onresult = e => {
+    let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
-      if (!e.results[i].isFinal) continue;
-      const text = e.results[i][0].transcript.trim();
-      if (recPaused || Date.now() < ttsBusyUntil) { $('heard').textContent = '（読み上げ中は無視）' + text; continue; }
-      // Commands are short words; a long transcript is someone talking (or the
-      // page's own read-aloud picked up by the mic), never a command.
-      if (text.replace(/\s/g, '').length > 14) { $('heard').textContent = '（長い発話は無視）' + text; continue; }
-      $('heard').textContent = '聞き取り: ' + text;
-      // A selected procedure is always running; 「最初から」 (or 「開始」) restarts it from the chosen step.
-      if (/最初から|さいしょから|開始|かいし|スタート/.test(text) && P.def) { procStart(); continue; }
-      const cmd = P.running ? procCommand(text) : null;
-      if (cmd) procVoice(text, cmd);
-      else if (MARK_WORDS.test(text)) sendMark(text);
+      const alt = e.results[i][0];
+      if (!e.results[i].isFinal) { interim += alt.transcript; continue; }
+      const text = alt.transcript.trim();
+      // Chrome now and then ends a segment with an empty final result: nothing was said, keep the screen as it is.
+      if (!text) { vlog('result', { text, why: 'empty' }); continue; }
+      vlog('result', { text, conf: +(alt.confidence || 0).toFixed(2), why: takeVoice(text) });
     }
+    if (interim && !recPaused) $('heard').textContent = '聞き取り中: ' + interim;
   };
+  rec.onstart = () => { recActive = true; vlog('start'); };
+  rec.onspeechstart = () => vlog('speech');
   rec.onerror = e => {
+    vlog('error', { error: e.error });
+    if (e.error === 'aborted' && recPaused) return;          // our own pause for the read-aloud
     const hint = { 'no-speech': '（声が届いていない。レベル表示が動くか確認）', network: '（音声認識サービスに接続できない。Chrome か Edge で開く）',
       'not-allowed': '（マイクの許可が無い）', 'audio-capture': '（マイクが見つからない）' }[e.error] || '';
     $('heard').textContent = '音声エラー: ' + e.error + hint;
     if (e.error === 'not-allowed') setMic(false);
   };
-  rec.onend = () => { if (micOn && !recPaused) setTimeout(() => { try { rec.start(); } catch (e) { /* restarting */ } }, 200); };
+  rec.onend = () => {
+    recActive = false; vlog('end');
+    if (micOn && !recPaused) setTimeout(() => { try { rec.start(); } catch (e) { /* restarting */ } }, 200);
+  };
+  // A restart that throws leaves the recogniser stopped with no further event:
+  // start it again whenever it should be listening but is not.
+  setInterval(() => {
+    if (micOn && !recPaused && !recActive) { vlog('restart'); try { rec.start(); } catch (e) { /* starting */ } }
+  }, 5000);
   $('bMic').onclick = () => setMic(!micOn);
   let wasOn = false; try { wasOn = localStorage.getItem(MIC_KEY) === '1'; } catch (e) { wasOn = false; }
   if (wasOn) setMic(true);
@@ -508,7 +545,7 @@ const HINTS = { measure: '「当てた」で記録', ask: '「OK」か「NG」�
 const PROC_KEY = 'adscope.proc', TAB_KEY = 'adscope.tab';
 const P = { name: '', def: null, sides: null, imgs: {}, steps: {}, cur: null, prev: null, results: [], end: null,
   running: false, zoom: false, side: 'top', lastMark: 0, own: new Set(), posting: 0, problems: [] };
-let ttsOn = false, ttsBusyUntil = 0, noteTimer = null;
+let ttsOn = false, ttsBusyUntil = 0, noteTimer = null, ttsSeq = 0, ttsUtt = null, ttsTimer = 0;
 try { ttsOn = localStorage.getItem('adscope.tts') === '1'; } catch (e) { /* storage blocked */ }
 
 function stepKind(s) { return s.expect ? 'measure' : s.else != null ? 'ask' : 'confirm'; }
@@ -523,19 +560,37 @@ function note(t, warn) {
   const el = $('procNote'); el.textContent = t; el.style.color = warn ? 'var(--warn)' : 'var(--ok)';
   clearTimeout(noteTimer); noteTimer = setTimeout(() => { el.textContent = ''; }, 6000);
 }
+// Listen again after the read-aloud `my` (ignored when a newer one has started).
+function ttsResume(my, why) {
+  if (my !== ttsSeq) return;
+  clearTimeout(ttsTimer);
+  vlog('tts-end', { why });
+  setTimeout(() => {
+    if (my !== ttsSeq) return;                    // a newer read-aloud started meanwhile
+    recPaused = false; ttsBusyUntil = Date.now() + 300;
+    if (rec && micOn) { try { rec.start(); } catch (e) { /* already started */ } }
+  }, 800);
+}
 function speak(text) {
   if (!ttsOn || !window.speechSynthesis || !text) return;
+  const my = ++ttsSeq;
+  // cancel() fires onerror ('interrupted') on the utterance it stops; that one
+  // no longer has the current ttsSeq, so it does not resume listening while
+  // this one speaks.
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text); u.lang = 'ja-JP';
+  ttsUtt = u;          // keep it referenced: Chrome may drop onend of an utterance that was garbage-collected
   // Stop listening while the page talks: the instruction itself contains the
   // command words (「当てた」), and the recogniser's final result for it can
   // arrive after the speech ends. abort() drops anything still pending.
   ttsBusyUntil = Date.now() + 60000;
   if (rec && micOn) { recPaused = true; try { rec.abort(); } catch (e) { /* not running */ } }
-  u.onend = u.onerror = () => setTimeout(() => {
-    recPaused = false; ttsBusyUntil = Date.now() + 300;
-    if (rec && micOn) { try { rec.start(); } catch (e) { /* already started */ } }
-  }, 800);
+  u.onend = () => ttsResume(my, 'end');
+  u.onerror = e => ttsResume(my, 'error ' + e.error);
+  // Chrome sometimes never fires onend (long text, some voices): never stay deaf longer than the text can take.
+  clearTimeout(ttsTimer);
+  ttsTimer = setTimeout(() => ttsResume(my, 'timeout'), Math.min(45000, 3000 + text.length * 250));
+  vlog('tts-start', { text });
   speechSynthesis.speak(u);
 }
 function showTts() {
@@ -544,7 +599,10 @@ function showTts() {
 }
 $('bTts').onclick = () => {
   ttsOn = !ttsOn;
-  if (!ttsOn && window.speechSynthesis) { speechSynthesis.cancel(); ttsBusyUntil = 0; }
+  if (!ttsOn && window.speechSynthesis) {
+    ttsSeq++; clearTimeout(ttsTimer); speechSynthesis.cancel(); ttsBusyUntil = 0;
+    if (recPaused) { recPaused = false; if (rec && micOn) { try { rec.start(); } catch (e) { /* already started */ } } }
+  }
   try { localStorage.setItem('adscope.tts', ttsOn ? '1' : '0'); } catch (e) { /* storage blocked */ }
   showTts();
 };

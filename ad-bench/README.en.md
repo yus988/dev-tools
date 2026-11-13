@@ -152,6 +152,7 @@ Voice marks and guided probing:
 |---|---|---|
 | `POST /api/mark` | `{"text": "当てた", "kind": "voice", "step": "vsys"}` (`step` optional) | the mark: id, time, text, kind, step, and per channel `now` / mean / min / max at that moment; also appended to `runs/marks.jsonl` |
 | `GET /api/marks?since=<id>` | | marks after `id` |
+| `GET /api/voice?since=<id>` | | the page's speech-recognition log (start, end, errors, each transcript and whether and why it was taken, the microphone in use and its level, read-aloud start and end), to find why speech is not taken without seeing the screen; the last 600 events, in memory |
 | `POST /api/say` | `{"text": "プローブを当ててください"}` | `{id, text, time}`; the page shows it as a banner and reads it aloud (読み上げ ON). `GET /api/frame` carries the latest as `say` |
 | `GET /api/procedures` | | `procedures/*.json`: name, title, board, steps, `problems` (validation errors in Japanese) |
 | `GET /api/procedures/<name>` | | the validated procedure with every probe resolved (`ref`, `pad`, `net`, `side`, `px`), the board `sides`, and `problems` |

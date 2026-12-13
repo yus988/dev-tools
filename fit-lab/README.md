@@ -81,7 +81,7 @@ campaign・画像・保存は、そのままユーザーのディスクのその
 | 「保存」 | すぐに保存 |
 
 - 数は、数字（全角も）、漢数字（八点四五）、かな（はってんよんご、じゅうに、れい / ゼロ）のどれでもよい。点 / てん が小数点。つなぎの言葉（えーと、ミリ、は / の）は無視する
-- **安全:** 値を入れるのは |値 − CAD| ≤ max(1.0 mm, CAD の 15 %) のときだけ。それ以外（または項目に CAD が無いとき）は、表示のバーに「確認: 1番 84.50 ?」と出す。「はい」と言うと記録し、新しい値を言うと置き換える
+- **安全:** 値を入れるのは |値 − CAD| ≤ max(1.0 mm, CAD の 15 %) のときだけ。項目に `range`（[最小, 最大]）があるときは、CAD の代わりにその範囲の中の値だけを入れる（CAD の無い点数や長さを、確認なしで入れるため）。それ以外（または項目に CAD が無いとき）は、表示のバーに「確認: 1番 84.50 ?」と出す。「はい」と言うと記録し、新しい値を言うと置き換える
 - 知らせ: 高さが一定の表示のバーに、聞き取っている内容を出す。変わった行が光る。音声のログ（時刻、聞き取った文そのまま、動作）にすべての入力を並べ、1 件ずつ取り消せる取消のボタンを付ける。読み上げは記録した値を `speechSynthesis` で読み返す（既定は OFF。認識は読み返しの声を無視する）
 - 音声入力が ON の間は、最後の編集から ~2 秒で自動で保存する。音声の入力は `note: "音声入力"` 付きで保存する
 - **ブラウザ:** 認識が動くのは **Google Chrome**（Google の音声認識）と **Microsoft Edge**（Microsoft の音声認識）だけ。ほかの Chromium 系のブラウザ（Vivaldi、Brave、Opera など）は `webkitSpeechRecognition` を持つが、音声認識の先につながらない。マイクの表示は点くが、文字はいつまでも届かない（すぐに終わるか、`network` で失敗する）。デスクトップの Firefox と Safari には使える認識が無い。音声入力には、fit-lab を Chrome か Edge で開く
@@ -137,6 +137,7 @@ campaign・画像・保存は、そのままユーザーのディスクのその
       "unit": "mm",
       "cad": { "V1": 8.30, "V2": 8.35, "V3": 8.40 },   // per variant, or { "*": 26.78 } = same for all variants
       "mate": { "name": "magnet 8x4x2", "value": 8.0 }, // optional: the mating part's size
+      "range": [1, 5],                   // optional: values voice input accepts without confirming (scores, lengths with no CAD)
       "image": "img01",                  // optional: images[].id
       "annotation": {                    // optional; coordinates normalised 0..1 of the image (x right, y down)
         "type": "dim",                   // "dim": two points, dimension line with arrows

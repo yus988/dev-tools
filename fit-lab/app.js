@@ -951,7 +951,7 @@ function openVoiceHelp(anchor) {
   popAnchor = anchor;
   p.innerHTML = `<h3>音声コマンド</h3>
     <table class="help-table"><tbody>${VOICE_HELP.map(([say, act]) => `<tr><td>${esc(say)}</td><td>${esc(act)}</td></tr>`).join("")}</tbody></table>
-    <p class="meta">数字は「8.45」「八点四五」「はってんよんご」のどれでも可。CAD から大きく外れた値は「確認: …?」と出るので「はい」か言い直し。Chrome / Edge のみ（音声は各社のクラウドで認識）。</p>`;
+    <p class="meta">数字は「8.45」「八点四五」「はってんよんご」のどれでも可。CAD から大きく外れた値（範囲を決めた項目は範囲の外の値）は「確認: …?」と出るので「はい」か言い直し。Chrome / Edge のみ（音声は各社のクラウドで認識）。</p>`;
   p.hidden = false;
   p.style.width = "460px";
   const r = anchor.getBoundingClientRect();
@@ -1297,7 +1297,7 @@ function handleTranscripts(alts) {
       const k = fromPending ? { key: voice.pending.key } : voiceKey(it);
       if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
       const cad = cadOf(it, k.key);
-      if (!FitVoice.plausible(r.value, cad)) {
+      if (!FitVoice.plausible(r.value, cad, it.range)) {
         voice.pending = { no, key: k.key, value: r.value, raw };
         setCursor(no);
         vlog(raw, `確認待ち: ${no}番 ${fmtV(r.value)}（CAD ${isNum(cad) ? fmtV(cad) : "なし"}）`);

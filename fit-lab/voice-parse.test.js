@@ -95,3 +95,16 @@ test("plausible: within max(1.0 mm, 15 % of CAD)", () => {
   assert.equal(plausible(1.5, 0.2), false);
   assert.equal(plausible(8.3, null), false);    // no CAD → always confirm
 });
+
+test("plausible: an item range overrides the CAD rule", () => {
+  assert.equal(plausible(1, null, [1, 5]), true);     // score, no CAD
+  assert.equal(plausible(5, null, [1, 5]), true);
+  assert.equal(plausible(6, null, [1, 5]), false);
+  assert.equal(plausible(0, null, [0, 2]), true);
+  assert.equal(plausible(72.5, null, [10, 150]), true); // length in cm
+  assert.equal(plausible(725, null, [10, 150]), false); // missing decimal point
+  assert.equal(plausible(3, 8.3, [1, 5]), true);      // range wins over CAD
+  assert.equal(plausible(8.3, 8.3, [1, 5]), false);
+  assert.equal(plausible(8.45, 8.3, null), true);     // no range → CAD rule
+  assert.equal(plausible(NaN, null, [1, 5]), false);
+});

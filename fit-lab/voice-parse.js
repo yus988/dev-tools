@@ -111,9 +111,17 @@
     return value == null ? out({ type: "unknown" }) : out({ type: "set", value });
   }
 
-  /** A value is plausible when CAD is known and |value − CAD| ≤ max(1.0, 15 % of CAD). */
-  function plausible(value, cad) {
-    if (typeof cad !== "number" || !Number.isFinite(cad) || !Number.isFinite(value)) return false;
+  /**
+   * A value is plausible when it lies in the item's `range` [min, max] (when the
+   * item has one, e.g. a 1–5 score or a length with no CAD), otherwise when CAD
+   * is known and |value − CAD| ≤ max(1.0, 15 % of CAD).
+   */
+  function plausible(value, cad, range) {
+    if (!Number.isFinite(value)) return false;
+    if (Array.isArray(range) && range.length === 2 && range.every(Number.isFinite)) {
+      return value >= Math.min(range[0], range[1]) && value <= Math.max(range[0], range[1]);
+    }
+    if (typeof cad !== "number" || !Number.isFinite(cad)) return false;
     return Math.abs(value - cad) <= Math.max(1.0, Math.abs(cad) * 0.15);
   }
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "テプラ印刷"
+  short_description: "日本語ラベルのプレビューとテープ幅の確認、指定したプリンターへの1枚印刷"
+  default_prompt: "$tepra-print で保管用のラベルをプレビューしてください。"

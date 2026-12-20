@@ -1709,9 +1709,10 @@ function applyVoice(no, key, value, raw, advance) {
   flashRow(no);
   pulsePick(no, key);
   vlog(raw, `${cellLabel(no, key)} = ${valueName(value)}`, { no, m });
-  speak(`${cellName(no, key)}、${valueName(value)}`);
   voice.cursor = no;  // advance from the cell just recorded (「10行4列 2」, 「3番 2.3」), not from the old cursor
   if (advance) advanceCursor(1); else setCursor(no);
+  const cell = cellName(no, key), here = cursorName();
+  speak(`${cell}、${valueName(value)}${here && here !== cell ? `、次 ${here}` : ""}`);
 }
 
 /** A cell as it is said: 「8行2列」 (「8行」 for an item measured once). The same words as the input. */
@@ -1720,6 +1721,21 @@ function cellName(no, key) {
   if (!it || key === ALL || itemKeys(state.campaign, it)[0] === ALL) return `${no}行`;
   const k = variantIds(state.campaign).filter((v) => v !== ALL).indexOf(key);
   return k >= 0 ? `${no}行${k + 1}列` : `${no}行`;
+}
+/** Where the cursor is, as it is said (「8行2列」); "" when there is none. */
+function cursorName() {
+  const it = voice.cursor != null ? itemByNo(voice.cursor) : null;
+  return it ? cellName(it.no, voiceKey(it).key ?? voice.variant) : "";
+}
+/** After a move: say where the cursor is now; 「端、8行4列」 when it could not move. */
+function speakWhere(before) {
+  const here = cursorName();
+  if (here) speak(here === before ? `端、${here}` : here);
+}
+/** Log a short reply to a voice command and read it aloud too (errors and notices). */
+function vsay(raw, text) {
+  vlog(raw, text);
+  speak(text.replace(/。.*$/, ""));  // the first sentence is enough to hear
 }
 /** For the log: 「8行2列（V2 0.40）」. */
 const cellLabel = (no, key) => `${cellName(no, key)}${key && key !== ALL ? `（${key}）` : ""}`;
@@ -1751,17 +1767,17 @@ function handleTranscripts(alts) {
       const located = r.no != null || r.col != null || r.variant != null;
       if (located) {
         const it0 = itemByNo(r.no ?? voice.cursor);
-        if (!it0) { vlog(raw, `${r.no ?? "?"}行の項目がありません`); break; }
+        if (!it0) { vsay(raw, `${r.no ?? "?"}行の項目がありません`); break; }
         const c = voiceColumn(r, it0);
-        if (c.err) { vlog(raw, c.err); break; }
+        if (c.err) { vsay(raw, c.err); break; }
         if (c.id) setVariant(c.id);
       }
       const fromPending = !located && voice.pending;
       const no = r.no ?? (fromPending ? voice.pending.no : voice.cursor);
       const it = no != null ? itemByNo(no) : null;
-      if (!it) { vlog(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
+      if (!it) { vsay(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
       const k = fromPending ? { key: voice.pending.key } : voiceKey(it);
-      if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
+      if (k.err) { voice.status = k.err; vsay(raw, k.err); break; }
       const cad = cadOf(it, k.key);
       if (!FitVoice.plausible(r.value, cad, it.range)) {
         voice.pending = { no, key: k.key, value: r.value, raw };
@@ -1776,14 +1792,14 @@ function handleTranscripts(alts) {
     }
     case "confirm":
       if (voice.pending) { const p = voice.pending; applyVoice(p.no, p.key, p.value, raw, true); }
-      else vlog(raw, "確認待ちの値はありません");
+      else vsay(raw, "確認待ちの値はありません");
       break;
     case "cursor": {
       const no = r.no ?? voice.cursor;
       const it = no != null ? itemByNo(no) : null;
-      if (!it) { vlog(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
+      if (!it) { vsay(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
       const c = voiceColumn(r, it);
-      if (c.err) { vlog(raw, c.err); break; }
+      if (c.err) { vsay(raw, c.err); break; }
       if (c.id) setVariant(c.id);
       voice.pending = null; setCursor(no);
       const key = voiceKey(it).key ?? voice.variant;
@@ -1794,6 +1810,7 @@ function handleTranscripts(alts) {
     case "move": {
       voice.pending = null;
       const names = { up: "上", down: "下", right: "右", left: "左" };
+      const before = cursorName();
       if (r.dir === "up" || r.dir === "down") moveCursor(r.dir === "down" ? 1 : -1);
       else {
         const it = itemByNo(voice.cursor);
@@ -1803,44 +1820,51 @@ function handleTranscripts(alts) {
         setCursor(voice.cursor);
       }
       vlog(raw, names[r.dir]);
+      speakWhere(before);
       break;
     }
-    case "next": voice.pending = null; advanceCursor(1); vlog(raw, "次へ"); break;
-    case "prev": voice.pending = null; advanceCursor(-1); vlog(raw, "前へ"); break;
+    case "next": case "prev": {
+      voice.pending = null;
+      const before = cursorName();
+      advanceCursor(r.type === "next" ? 1 : -1);
+      vlog(raw, r.type === "next" ? "次へ" : "前へ");
+      speakWhere(before);
+      break;
+    }
     case "variant": {
       const vs = (state.campaign.variants || []).map((v) => v.id);
       const id = r.variant === ALL ? ALL : vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];
-      if (!id) { vlog(raw, `バリアント ${r.variant} はありません`); break; }
+      if (!id) { vsay(raw, `バリアント ${r.variant} はありません`); break; }
       voice.variant = id; voice.pending = null;
       const sel = $("#var-sel"); if (sel) sel.value = id;
       markFocus();
       vlog(raw, `${isScore(state.campaign) ? "列" : "バリアント"} → ${id === ALL ? "共通" : id}`);
-      speak(id === ALL ? "共通" : id);
+      speak(cursorName() || (id === ALL ? "共通" : id));
       break;
     }
     case "undo": {
-      if (voice.pending) { voice.pending = null; vlog(raw, "確認待ちを破棄"); break; }
+      if (voice.pending) { voice.pending = null; vsay(raw, "確認待ちを破棄"); break; }
       const e = [...voice.log].reverse().find((x) => x.undo && !x.undone);
-      if (e) undoEntry(e); else vlog(raw, "取り消す記録がありません");
+      if (e) undoEntry(e); else vsay(raw, "取り消す記録がありません");
       break;
     }
     case "skip": {
-      if (!skipOn(state.campaign)) { vlog(raw, "スキップは点数の表だけで使えます"); break; }
+      if (!skipOn(state.campaign)) { vsay(raw, "スキップは点数の表だけで使えます"); break; }
       const no = r.no ?? voice.cursor;
       const it = no != null ? itemByNo(no) : null;
-      if (!it) { vlog(raw, `${no ?? "?"}行の項目がありません`); break; }
+      if (!it) { vsay(raw, `${no ?? "?"}行の項目がありません`); break; }
       const k = voiceKey(it);
-      if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
+      if (k.err) { voice.status = k.err; vsay(raw, k.err); break; }
       const m = addSkip(no, k.key, { note: "音声入力" });
       voice.pending = null;
       renderTable(); flashRow(no); pulsePick(no, k.key);
       vlog(raw, `${cellLabel(no, k.key)} = ${skipLabel(state.campaign)}`, { no, m });
-      speak(`${cellName(no, k.key)}、スキップ`);
       voice.cursor = no;
       advanceCursor(1);  // the same way a recorded value moves (進む向き)
+      { const cell = cellName(no, k.key), here = cursorName(); speak(`${cell}、スキップ${here && here !== cell ? `、次 ${here}` : ""}`); }
       break;
     }
-    case "save": vlog(raw, "保存"); save(); break;
+    case "save": vlog(raw, "保存"); speak("保存"); save(); break;
     default: vlog(raw, r.hint ? `認識できません。${r.hint}` : "認識できません");
   }
   renderLive();

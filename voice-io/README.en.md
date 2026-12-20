@@ -50,6 +50,8 @@ The data folder holds `config.json` (settings), `logs\` (a log per day: start-up
 | `vad.preroll_ms` / `vad.min_speech_ms` | 320 / 300 | Audio kept before the start / utterances shorter than this are dropped |
 | `tts.voice` | `"Haruka"` | SAPI voice (part of its name) |
 | `tts.echo_tail_s` | 0.4 | How long microphone audio is still discarded after speech output |
+| `tone.frequency` | 392.0 | Pitch of the listening tone (Hz; G4) |
+| `tone.volume` | 0.08 | Loudness of the listening tone (0–1; squared into an amplitude, low pitches boosted by inverse A-weighting; 0 turns it off) |
 
 ## HTTP API
 
@@ -64,7 +66,7 @@ Listens on `127.0.0.1` only. Protections:
 | `GET /api/info` | `{"app": "voice-io", "version", "branch", "commit", "dirty"}` |
 | `GET /api/status` | Overall state (the `status` shape below) |
 | `GET /api/events?client=<name>&level=1&monitor=1` | SSE; the events below. The input level is sent only with `level=1`. `monitor=1` receives recognised text without listening (for the status page; not counted as a listener) |
-| `POST /api/listen` | `{"conn", "on", "end_silence_ms"?, "max_s"?}`. Whether this connection listens |
+| `POST /api/listen` | `{"conn", "on", "end_silence_ms"?, "max_s"?, "prompt"?, "tone"?}`. Whether this connection listens. With `tone: true` the listening tone plays while it listens (see "Listening tone") |
 | `POST /api/speak` | `{"text", "client"?, "interrupt"?}` → `{"id"}`. Adds to the speech queue. With `interrupt`, empties the queue and stops what is playing first |
 | `POST /api/stop-speaking` | Stops speech and empties the queue |
 | `POST /api/prepare` | `{"texts": [...]}`. Makes the speech WAVs in advance (so fixed phrases come back at once) |
@@ -82,6 +84,12 @@ Listens on `127.0.0.1` only. Protections:
 - The silence that ends an utterance is the longest `end_silence_ms` requested by the listening connections (`vad.end_silence_ms` when none asked). A connection without a request counts as requesting `vad.end_silence_ms`. The same goes for `max_s`.
 - Fixed phrases that whisper tends to produce from silence (such as 「ご視聴ありがとうございました」) and empty text are not sent.
 - Recognised text is sent to every listening connection. The receiving tool decides whether the words are meant for it (a voice assistant looks for its wake word, fit-lab for numbers and fixed words).
+
+### Listening tone
+
+- While a connection listens with `tone: true` and the microphone is open, a quiet sine wave (`tone.frequency`, `tone.volume`) plays, so the speaker knows their voice is getting through (for example while a command is being taken).
+- It stops while anything is queued or playing for speech output and for `tts.echo_tail_s` after it, then resumes. It fades in and out over 50 ms and plays on its own output stream, separate from speech output.
+- The default level is about -51 dBFS in amplitude (`tone.volume` 0.08). Mixing a 392 Hz tone at -50, -40 and -30 dBFS into synthetic speech (peaking at -20 dBFS) and running the real VAD and transcription: the tone alone (5 s) opened no segment, and the transcripts of the speech differed only in punctuation (5 sentences, 2 voices). How loud the microphone picks it up depends on the speaker volume and placement.
 
 ### Events (SSE)
 
@@ -104,9 +112,9 @@ The `status` shape:
 {"state": "starting | ready | error", "error": null, "notice": null,
  "mic_open": false, "input_device": "…", "output_device": "…",
  "input_setting": "", "output_setting": "", "voice": "Haruka",
- "listeners": [{"conn": 3, "client": "fit-lab", "end_silence_ms": 700, "max_s": 20}],
+ "listeners": [{"conn": 3, "client": "fit-lab", "end_silence_ms": 700, "max_s": 20, "prompt": null, "tone": false}],
  "clients": [{"conn": 3, "client": "fit-lab", "listening": true}],
- "speaking": false, "version": "…", "branch": "…", "commit": "…", "dirty": false, "stale": false,
+ "speaking": false, "tone": false, "version": "…", "branch": "…", "commit": "…", "dirty": false, "stale": false,
  "title": "voice-io 0.1.0（voice-io a2f4f38）"}
 ```
 

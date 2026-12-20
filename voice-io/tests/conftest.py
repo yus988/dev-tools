@@ -16,6 +16,7 @@ import soundfile as sf
 
 from voiceio.config import DEFAULT_CONFIG
 from voiceio.engine import Engine
+from voiceio.tone import NullTone
 from voiceio.tts import NullPlayer, Speaker
 from voiceio.vad import FRAME, SAMPLE_RATE, Segment
 
@@ -163,6 +164,7 @@ class Rig:
         self.clock = StreamClock()
         self.source = FakeSource()
         self.player = NullPlayer()
+        self.tone = NullTone()
         self.tts = FakeEngine(seconds=speak_seconds)
         self.segmenter = MarkSegmenter()
         self.transcriber = FakeTranscriber(list(texts))
@@ -171,7 +173,7 @@ class Rig:
                              clock=self.clock, asr_executor=ImmediateExecutor(),
                              tts_executor=ImmediateExecutor(), meta=lambda: {"version": "test", "title": "voice-io test"},
                              persist=self.persisted.append,
-                             resolve_input=lambda v: None if v == "" else 7)
+                             resolve_input=lambda v: None if v == "" else 7, tone=self.tone)
 
     def ready(self):
         self.engine.attach(self.transcriber, self.segmenter)

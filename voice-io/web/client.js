@@ -36,7 +36,7 @@
   // opts: client, level, monitor, onUtterance, onSpeech, onSpeak, onStatus, onLevel, onConnection, onError
   function connect(opts) {
     opts = opts || {};
-    const want = { on: false, endSilenceMs: undefined, maxS: undefined, prompt: undefined };
+    const want = { on: false, endSilenceMs: undefined, maxS: undefined, prompt: undefined, tone: false };
     let es = null;
     let conn = null;
     let connected = false;
@@ -55,6 +55,7 @@
       if (want.on && want.endSilenceMs != null) body.end_silence_ms = want.endSilenceMs;
       if (want.on && want.maxS != null) body.max_s = want.maxS;
       if (want.on && want.prompt) body.prompt = want.prompt;
+      if (want.on && want.tone) body.tone = true;
       return post("/api/listen", body).catch((e) => call(opts.onError, e.message));
     }
 
@@ -114,6 +115,7 @@
         want.endSilenceMs = options.endSilenceMs;
         want.maxS = options.maxS;
         want.prompt = options.prompt;
+        want.tone = !!options.tone;
         return sendListen();
       },
       async speak(text, options) {

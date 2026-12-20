@@ -4,6 +4,7 @@
 - 発話の終わりとみなす無音の長さと長さの上限は、聞いている接続の求めの一番長いもの。
 - 読み上げは列で 1 つずつ鳴らす。読み上げの列に何かある間・鳴らしている間・鳴らし終えて echo_tail_s の間は、
   マイクの音を捨てる（自分の読み上げを拾わない）。
+- 聞き取り中の音（tone）は、tone を求めて聞いている接続があり、マイクが開いていて、読み上げで捨てていない間だけ鳴らす。
 - 文字起こしと読み上げの WAV 作りは別のスレッド（executor）で行い、マイクの読み込みを止めない。
 - 時間は clock（常駐は time.monotonic、試験は流した音の長さ）で測る。音のフレームは feed、音が来ない間は tick。
 """
@@ -67,6 +68,7 @@ class Conn:
         self.end_silence_ms: float | None = None
         self.max_s: float | None = None
         self.prompt: str | None = None
+        self.tone = False
         self.queue: queue.Queue = queue.Queue(maxsize=CONN_QUEUE_MAX)
 
     def send(self, event, data=None) -> None:
@@ -88,16 +90,19 @@ class _SpeakItem:
 class Engine:
     def __init__(self, cfg: dict, source, speaker, player, logbook=None, clock=time.monotonic,
                  meta=None, asr_executor=None, tts_executor=None, devices=None, persist=None,
-                 resolve_input=None, resolve_output=None):
+                 resolve_input=None, resolve_output=None, tone=None):
         """source: マイクか WAV（open・close・frames・describe）。speaker: 文 → WAV（Speaker）。
         player: 鳴らす部分。meta: 版の表示を返す関数。devices: 機器の一覧を返す関数。
         persist: config.json に書く関数（変えた項目の dict を受ける）。
         resolve_input / resolve_output: 設定の値 → 機器の番号（見つからなければ ValueError）。
+        tone: 聞き取り中の音（set・close・device）。None なら鳴らさない。
         """
         self.cfg = cfg
         self.source = source
         self.speaker = speaker
         self.player = player
+        self.tone = tone
+        self._tone_on = False
         self.logbook = logbook
         self.clock = clock
         self._meta = meta or (lambda: {})
@@ -194,6 +199,7 @@ class Engine:
                 self._idle_since = time.monotonic()
             self._log("切断", f"{conn.client}（{conn.id}）")
             self._update_mic()
+            self._update_tone()
             self._status_changed()
 
     def connection_count(self) -> int:
@@ -206,17 +212,20 @@ class Engine:
             return self._idle_since
 
     def set_listen(self, conn_id: int, on: bool, end_silence_ms: float | None = None,
-                   max_s: float | None = None, prompt: str | None = None) -> None:
+                   max_s: float | None = None, prompt: str | None = None, tone: bool = False) -> None:
         """この接続が聞くかどうか。知らない接続なら KeyError。
-        prompt: 文字起こしの前置き（このツールで話す言葉の例。数値・決まった言葉の聞き取りがよくなる）。"""
+        prompt: 文字起こしの前置き（このツールで話す言葉の例。数値・決まった言葉の聞き取りがよくなる）。
+        tone: 聞いている間、聞き取り中の音を鳴らす（命令を受けている間など、今聞いていると伝えたいとき）。"""
         with self._lock:
             conn = self._conns[conn_id]
             conn.listening = bool(on)
             conn.end_silence_ms = end_silence_ms if on else None
             conn.max_s = max_s if on else None
             conn.prompt = (prompt or "").strip() or None if on else None
+            conn.tone = bool(tone) if on else False
             self._update_mic()
             self._apply_mode()
+            self._update_tone()
             self._status_changed()
 
     # ---- 読み上げ ----
@@ -230,6 +239,7 @@ class Engine:
             if not self._muted():
                 self._begin_mute()
             self._queue.append(item)
+            self._update_tone()  # 読み上げの前に止める
             self._speech_tick()
             self._status_changed()
             return item.id
@@ -281,6 +291,12 @@ class Engine:
                 changes.setdefault("audio", {})["output_device"] = str(output_device)
                 self.player.device = out_index
                 self._output_name = self._describe(self.player)
+                if self.tone is not None:
+                    if self._tone_on:
+                        self._tone_set(False)
+                    self._safe(self.tone.close)
+                    self.tone.device = out_index
+                    self._update_tone()
             if voice is not None:
                 self.cfg["tts"]["voice"] = str(voice)
                 changes.setdefault("tts", {})["voice"] = str(voice)
@@ -308,11 +324,12 @@ class Engine:
                 "tts": self._tts_describe(),
                 "listeners": [{"conn": c.id, "client": c.client,
                                "end_silence_ms": self._eff_end(c), "max_s": self._eff_max(c),
-                               "prompt": c.prompt}
+                               "prompt": c.prompt, "tone": c.tone}
                               for c in listeners],
                 "clients": [{"conn": c.id, "client": c.client, "listening": c.listening}
                             for c in self._conns.values()],
                 "speaking": self._current is not None or bool(self._queue),
+                "tone": self._tone_on,
             }
             out.update(self._meta())
             return out
@@ -330,6 +347,7 @@ class Engine:
                 return
             self._level(frame)
             self._speech_tick()
+            self._update_tone()
             if self._muted():
                 return  # 読み上げの間の音は捨てる
             for seg in self.segmenter.feed(frame):
@@ -340,6 +358,7 @@ class Engine:
         """音が来ない間も時間の判定（読み上げの進み）を進める。"""
         with self._lock:
             self._speech_tick()
+            self._update_tone()
 
     def run(self, stop: threading.Event, interval: float = 0.05) -> None:
         """常駐の読み込みの輪: 音の入り口の frames を読み、無ければ tick する。"""
@@ -355,6 +374,9 @@ class Engine:
         with self._lock:
             self._cancel_speech(echo=False)
             self._close_mic()
+            if self.tone is not None:
+                self._tone_on = False
+                self._safe(self.tone.close)
             for conn in list(self._conns.values()):
                 conn.send(CLOSE)
             self._conns.clear()
@@ -428,6 +450,7 @@ class Engine:
             self._level_peak = 0.0
             self._level_at = self.clock()
             self._log("マイク", f"開きました（{self._input_name}）")
+            self._update_tone()
         elif not want and self._mic_open:
             self._close_mic()
 
@@ -442,6 +465,7 @@ class Engine:
         if self.segmenter is not None:
             self.segmenter.reset()
         self._speech_flag(False)
+        self._update_tone()
         self._log("マイク", "閉じました")
 
     def _speech_flag(self, on: bool) -> None:
@@ -511,6 +535,30 @@ class Engine:
             for conn in self._conns.values():
                 if conn.listening or conn.monitor:
                     conn.send("utterance", utt)
+
+    # ---- 聞き取り中の音 ----
+
+    def _update_tone(self) -> None:
+        want = (self._mic_open and not self._muted()
+                and any(c.listening and c.tone for c in self._conns.values()))
+        if want != self._tone_on:
+            self._tone_set(want)
+            self._status_changed()
+
+    def _tone_set(self, on: bool) -> None:
+        self._tone_on = on
+        if self.tone is None:
+            return
+        try:
+            self.tone.set(on)
+        except Exception as e:
+            self._log("エラー", f"聞き取り中の音を{'鳴らせ' if on else '止められ'}ませんでした: {e}")
+
+    def _safe(self, fn) -> None:
+        try:
+            fn()
+        except Exception as e:
+            self._log("エラー", f"聞き取り中の音: {e}")
 
     # ---- 読み上げの進み ----
 

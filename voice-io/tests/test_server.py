@@ -115,6 +115,7 @@ def test_bad_requests(server):
     assert request(server, "POST", "/api/listen", {"conn": 999, "on": True}, OK)[0] == 404
     assert request(server, "POST", "/api/listen", {"conn": 1, "on": "yes"}, OK)[0] == 400
     assert request(server, "POST", "/api/listen", {"conn": 1, "on": True, "end_silence_ms": 5}, OK)[0] == 400
+    assert request(server, "POST", "/api/listen", {"conn": 1, "on": True, "tone": "yes"}, OK)[0] == 400
     assert request(server, "POST", "/api/prepare", {"texts": "はい"}, OK)[0] == 400
 
 
@@ -165,10 +166,12 @@ def test_sse_hello_listen_and_utterance(server, rig):
     hello = sse.next("hello")
     conn = hello["conn"]
     assert hello["status"]["state"] == "ready"
-    code, _, _ = request(server, "POST", "/api/listen", {"conn": conn, "on": True, "end_silence_ms": 600}, OK)
+    code, _, _ = request(server, "POST", "/api/listen", {"conn": conn, "on": True, "end_silence_ms": 600, "tone": True}, OK)
     assert code == 200
     status = sse.next("status")
-    assert status["listeners"] == [{"conn": conn, "client": "fit-lab", "end_silence_ms": 600.0, "max_s": 20.0, "prompt": None}]
+    assert status["listeners"] == [{"conn": conn, "client": "fit-lab", "end_silence_ms": 600.0, "max_s": 20.0, "prompt": None,
+                                    "tone": True}]
+    assert status["tone"] is True and rig.tone.on
     assert rig.source.is_open
     rig.engine.feed(frame(0.5))
     rig.engine.feed(frame(1.0))

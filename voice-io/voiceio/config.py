@@ -43,6 +43,12 @@ DEFAULT_CONFIG: dict = {
         "voice": "Haruka",              # Windows の声（SAPI）の名前の一部
         "echo_tail_s": 0.4,
     },
+    "tone": {
+        # 聞き取り中の音（ツールが listen で tone を求めた間だけ鳴らす）。G4。ほかの録音ツールの音
+        # （中央のド C4 が多い）と聞き分けられる高さにした
+        "frequency": 392.0,
+        "volume": 0.08,                 # 0〜1（2 乗して振幅にする）。0 なら鳴らさない
+    },
 }
 
 _write_lock = threading.Lock()

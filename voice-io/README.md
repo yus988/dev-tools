@@ -55,6 +55,8 @@ scripts\uninstall-task.cmd … タスクを外す
 | `tts.speed` | 1.1 | 話す速さ（VOICEVOX） |
 | `tts.voice` | `"Haruka"` | Windows の声（SAPI）の名前の一部 |
 | `tts.echo_tail_s` | 0.4 | 読み上げの後、マイクの音を捨て続ける長さ |
+| `tone.frequency` | 392.0 | 聞き取り中の音の高さ（Hz。G4） |
+| `tone.volume` | 0.08 | 聞き取り中の音の大きさ（0〜1。2 乗して振幅にし、低い音は A 特性の逆で足す。0 なら鳴らさない） |
 
 ## HTTP API
 
@@ -69,7 +71,7 @@ scripts\uninstall-task.cmd … タスクを外す
 | `GET /api/info` | `{"app": "voice-io", "version", "branch", "commit", "dirty"}` |
 | `GET /api/status` | 全体の状態（下の `status` の形） |
 | `GET /api/events?client=<名前>&level=1&monitor=1` | SSE。下の「出来事」。`level=1` のときだけ入力のレベルも送る。`monitor=1` は聞いていなくても聞き取った文を受ける（状態のページ用。聞く接続には数えない） |
-| `POST /api/listen` | `{"conn", "on", "end_silence_ms"?, "max_s"?, "prompt"?}`。この接続が聞くかどうか。`prompt`（200 字まで）は文字起こしの前置きで、そのツールで話す言葉の例を書くと、数値・決まった言葉の聞き取りがよくなる（例 `1番 8.45。2番 12.3。V2。V3 0.5。取り消し。次。`） |
+| `POST /api/listen` | `{"conn", "on", "end_silence_ms"?, "max_s"?, "prompt"?, "tone"?}`。この接続が聞くかどうか。`tone: true` なら、聞いている間、聞き取り中の音を鳴らす（下の「聞き取り中の音」）。`prompt`（200 字まで）は文字起こしの前置きで、そのツールで話す言葉の例を書くと、数値・決まった言葉の聞き取りがよくなる（例 `1番 8.45。2番 12.3。V2。V3 0.5。取り消し。次。`） |
 | `POST /api/speak` | `{"text", "client"?, "interrupt"?}` → `{"id"}`。読み上げの列に足す。`interrupt` なら列を空にし、鳴っているものも止めてから読む |
 | `POST /api/stop-speaking` | 読み上げを止め、列を空にする |
 | `POST /api/prepare` | `{"texts": [...]}`。読み上げの WAV を先に作っておく（決まり文句をすぐ返すため） |
@@ -88,6 +90,12 @@ scripts\uninstall-task.cmd … タスクを外す
 - 発話の終わりとみなす無音の長さは、聞いている接続が求めた `end_silence_ms` の一番長いもの（求めが無ければ `vad.end_silence_ms`）。求めの無い接続は `vad.end_silence_ms` を求めたものとして数える。`max_s` も同じ。
 - whisper が無音から作りがちな決まり文句（「ご視聴ありがとうございました」など）と空の文は配らない。
 - 聞き取った文は、聞いている接続すべてに送る。どのツール向けの言葉かは、受けた側が決める（声の秘書は呼びかけの言葉、fit-lab は数値と決まった言葉）。
+
+### 聞き取り中の音
+
+- `tone: true` で聞いている接続があり、マイクが開いている間、静かなサイン波（`tone.frequency`・`tone.volume`）を鳴らす。声で命令を受けている間など、今声が通る状態だと話す人に伝えるためのもの。
+- 読み上げの列に何かある間・鳴らしている間・その後の `tts.echo_tail_s` の間は止め、過ぎたら鳴らし直す。鳴らし始めと止めるときは 50 ms でフェードする。読み上げとは別の出力ストリームで鳴らす。
+- 既定の大きさは、振幅で約 -51 dBFS（`tone.volume` 0.08）。合成の声（最大 -20 dBFS）に 392 Hz の音を -50・-40・-30 dBFS で混ぜて、本物の声の区切りと文字起こしに通したところ、音だけ（5 秒）では区切りが立たず、声の文字起こしは句読点の違いだけだった（5 文 × 2 種類の声。マイクで拾う大きさは、スピーカーの音量と置き方で変わる）。
 
 ### 出来事（SSE）
 
@@ -110,9 +118,9 @@ scripts\uninstall-task.cmd … タスクを外す
 {"state": "starting | ready | error", "error": null, "notice": null,
  "mic_open": false, "input_device": "…", "output_device": "…",
  "input_setting": "", "output_setting": "", "voice": "Haruka", "tts": "VOICEVOX:春日部つむぎ（ノーマル）",
- "listeners": [{"conn": 3, "client": "fit-lab", "end_silence_ms": 700, "max_s": 20}],
+ "listeners": [{"conn": 3, "client": "fit-lab", "end_silence_ms": 700, "max_s": 20, "prompt": null, "tone": false}],
  "clients": [{"conn": 3, "client": "fit-lab", "listening": true}],
- "speaking": false, "version": "…", "branch": "…", "commit": "…", "dirty": false, "stale": false,
+ "speaking": false, "tone": false, "version": "…", "branch": "…", "commit": "…", "dirty": false, "stale": false,
  "title": "voice-io 0.1.0（voice-io a2f4f38）"}
 ```
 
@@ -130,7 +138,7 @@ const vio = VoiceIO.connect({
   onUtterance(u) { /* u.text */ }, onSpeech(on) {}, onSpeak(ev) {}, onStatus(s) {}, onLevel(db) {},
   onConnection(ok) { /* エンジンにつながった・切れた */ },
 });
-vio.listen(true, { endSilenceMs: 600 });   // つなぎ直しても、求めた状態を送り直す
+vio.listen(true, { endSilenceMs: 600 });   // つなぎ直しても、求めた状態を送り直す（tone: true で聞き取り中の音）
 vio.speak("8.45 を記録しました", { interrupt: true });   // → Promise<id>
 vio.stopSpeaking();
 vio.prepare(["記録しました", "取り消しました"]);   // 決まり文句の WAV を先に作る

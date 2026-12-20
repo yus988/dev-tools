@@ -175,7 +175,7 @@ def test_end_silence_is_max_of_listeners(cfg, home):
     eng.set_listen(b.id, False)
     assert rig.segmenter.mode == (500.0, 20.0)
     listeners = eng.status()["listeners"]
-    assert listeners == [{"conn": a.id, "client": "a", "end_silence_ms": 500.0, "max_s": 20.0, "prompt": None}]
+    assert listeners == [{"conn": a.id, "client": "a", "end_silence_ms": 500.0, "max_s": 20.0, "prompt": None, "tone": False}]
 
 
 def test_level_only_to_level_connections(cfg, home):
@@ -264,3 +264,52 @@ def test_prompt_echo_is_dropped(cfg, home):
     rig.run(mark=0.5)
     rig.run(mark=1.0)
     assert [u["text"] for u in events(c, "utterance")] == ["8番。V1。"]
+
+
+def test_tone_only_while_a_tone_listener_hears(cfg, home):
+    rig = Rig(cfg, home)
+    eng = rig.engine
+    a = eng.connect("secretary")
+    b = eng.connect("fit-lab")
+    eng.set_listen(a.id, True, tone=True)
+    assert rig.tone.changes == []  # 準備中はマイクが開かないので鳴らさない
+    rig.ready()
+    assert rig.tone.on and eng.status()["tone"] is True
+    assert eng.status()["listeners"][0]["tone"] is True
+    eng.set_listen(b.id, True)  # tone を求めない接続が増えても鳴らしたまま
+    assert rig.tone.changes == [True]
+    eng.set_listen(a.id, True)  # 同じ接続が tone なしで聞き直したら止める（マイクは開いたまま）
+    assert rig.tone.changes == [True, False] and rig.source.is_open
+    eng.set_listen(a.id, True, tone=True)
+    eng.disconnect(a.id)        # 接続が切れたら止める
+    assert rig.tone.changes == [True, False, True, False]
+
+
+def test_tone_stops_while_speaking_and_echo_tail(cfg, home):
+    rig = Rig(cfg, home, speak_seconds=1.0).ready()
+    eng = rig.engine
+    a = eng.connect("secretary")
+    eng.set_listen(a.id, True, tone=True)
+    assert rig.tone.on
+    eng.speak("はい", client="secretary")
+    assert not rig.tone.on      # 読み上げの前に止める
+    rig.run(1.2)                # 1.0 秒の読み上げが終わり、echo_tail（0.4 秒）の途中
+    assert not rig.tone.on
+    rig.run(0.3)                # echo_tail が過ぎたら鳴らし直す
+    assert rig.tone.on
+    eng.set_listen(a.id, False)
+    assert not rig.tone.on and not rig.source.is_open
+    assert rig.tone.changes == [True, False, True, False]
+
+
+def test_tone_follows_output_device_change(cfg, home):
+    rig = Rig(cfg, home).ready()
+    eng = rig.engine
+    a = eng.connect("secretary")
+    eng.set_listen(a.id, True, tone=True)
+    eng.player.device = None
+    eng.update_config(output_device="2")
+    assert rig.tone.device is None or rig.tone.device == eng.player.device
+    assert rig.tone.closed == 1 and rig.tone.on  # 閉じて、新しい機器で鳴らし直す
+    eng.shutdown()
+    assert rig.tone.closed == 2

@@ -81,6 +81,7 @@ def main(argv: list[str] | None = None) -> int:
     from .engine import Engine
     from .logbook import LogBook
     from .server import VoiceServer
+    from .tone import NullTone, SoundDeviceTone
     from .tts import NullPlayer, SoundDevicePlayer, Speaker, VoiceChooser
     from .version import VersionWatch
 
@@ -121,13 +122,17 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as e:
             player = SoundDevicePlayer(None)
             notices.append(f"{e}。Windows の既定のスピーカーを使います。")
+    if args.player == "null":
+        tone = NullTone()
+    else:
+        tone = SoundDeviceTone(player.device, cfg["tone"]["frequency"], cfg["tone"]["volume"])
 
     watch = VersionWatch()
     voices = VoiceChooser(cfg["tts"], log=lambda kind, text: log.write(kind, text))
     engine = Engine(cfg, source, Speaker(voices, home / "cache"), player, log,
                     meta=watch.meta, devices=safe_devices,
                     persist=lambda changes: update_config_file(home, changes),
-                    resolve_input=resolve_input, resolve_output=resolve_output)
+                    resolve_input=resolve_input, resolve_output=resolve_output, tone=tone)
     engine.notice = " ".join(notices) or None
 
     stop = threading.Event()

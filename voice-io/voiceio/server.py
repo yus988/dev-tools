@@ -235,8 +235,11 @@ class VoiceServer:
                     prompt = body.get("prompt")
                     if prompt is not None and (not isinstance(prompt, str) or len(prompt) > 200):
                         raise BadRequest("prompt は 200 文字までの文にしてください")
+                    tone = body.get("tone", False)
+                    if not isinstance(tone, bool):
+                        raise BadRequest("tone は true か false にしてください")
                     try:
-                        engine.set_listen(conn, body["on"], end, max_s, prompt)
+                        engine.set_listen(conn, body["on"], end, max_s, prompt, tone)
                     except KeyError:
                         self._json(404, {"error": "その接続はありません（つなぎ直して hello の conn を使ってください）"})
                         return

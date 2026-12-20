@@ -102,6 +102,10 @@ function variantIds(c) {
 }
 /** Score campaigns (a "scale" list): values are points on a fixed scale, not measurements against CAD. */
 const isScore = (c) => Array.isArray(c?.scale) && c.scale.length > 0;
+/** Score campaigns also get a "skip" button (not worth trying): {value: null, skip: true}. "skip": false turns it off. */
+const skipOn = (c) => isScore(c) && c.skip !== false;
+const skipLabel = (c) => c.skip_label || "スキップ";
+const SKIP_TITLE = "試す意味がない（点を付けずに飛ばす）";
 const scaleRange = (c) => { const v = c.scale.map((x) => x.value).filter(isNum); return [Math.min(...v), Math.max(...v)]; };
 const fmtVal = (v) => (isNum(v) ? (isScore(state.campaign) ? String(Math.round(v * 100) / 100) : v.toFixed(2)) : "");
 /** Variant keys an item is measured under: ["*"] for shared-CAD items, else the campaign variants. */
@@ -301,7 +305,7 @@ function renderModeTag() {
 
 /* ---------- CSV ---------- */
 const CSV_COLS = ["campaign", "material", "item_no", "name", "part", "feature", "kind", "direction", "unit", "variant",
-  "cad", "mate", "measured", "delta", "latest", "provisional", "date", "by", "method", "note"];
+  "cad", "mate", "measured", "delta", "latest", "provisional", "date", "by", "method", "note", "skip"];
 function csvRows(c) {
   const rows = [];
   for (const it of c.items || []) {
@@ -314,13 +318,13 @@ function csvRows(c) {
         variant: key, cad: isNum(cad) ? cad : "", mate: it.mate && isNum(it.mate.value) ? it.mate.value : "",
       };
       const list = measOf(it, key);
-      if (!list.length) rows.push({ ...base, measured: "", delta: "", latest: "", provisional: "", date: "", by: "", method: "", note: "" });
+      if (!list.length) rows.push({ ...base, measured: "", delta: "", latest: "", provisional: "", date: "", by: "", method: "", note: "", skip: "" });
       for (const { m } of list) {
         rows.push({
           ...base, measured: isNum(m.value) ? m.value : "",
           delta: isNum(m.value) && isNum(cad) ? round6(m.value - cad) : "",
           latest: m === lt ? 1 : 0, provisional: m.provisional ? 1 : 0,
-          date: m.date || "", by: m.by || "", method: m.method || "", note: m.note || "",
+          date: m.date || "", by: m.by || "", method: m.method || "", note: m.note || "", skip: m.skip ? 1 : "",
         });
       }
     }
@@ -653,6 +657,14 @@ function addMeasurement(no, key, value, extra = {}) {
   markDirty();
   return m;
 }
+/** Score tables: mark a cell as not worth trying (no points). Kept in the history like a value. */
+function addSkip(no, key, extra = {}) {
+  const it = itemByNo(no);
+  const m = { variant: key, value: null, skip: true, date: today(), by: "user", method: "feel", ...extra };
+  (it.measurements ||= []).push(m);
+  markDirty();
+  return m;
+}
 
 /** Commit if changed, re-render, then focus the next cell: "down" = same column next row, ±1 = DOM order. */
 function commitInput(inp, move) {
@@ -724,29 +736,37 @@ function scoreClass(c, v) {
 function scoreCell(c, it, key) {
   const m = latest(it, key);
   const n = measOf(it, key).length;
-  const cur = m ? m.value : null;
+  const isSkip = !!(m && m.skip);
+  const cur = m && !isSkip ? m.value : null;
   const tip = m
-    ? [m.provisional ? PROV_TEXT : "", [m.date, methodLabel(m.method), m.note].filter(Boolean).join(" · "), `履歴 ${n} 件`].filter(Boolean).join("\n")
+    ? [m.provisional ? PROV_TEXT : "", [isSkip ? skipLabel(c) : "", m.date, methodLabel(m.method), m.note].filter(Boolean).join(" · "), `履歴 ${n} 件`].filter(Boolean).join("\n")
     : "";
   const btns = c.scale.map((x) => {
-    const on = cur === x.value;
+    const on = !isSkip && cur === x.value;
     return `<button type="button" class="pick${on ? " on" + scoreClass(c, x.value) : ""}${on && m.provisional ? " prov" : ""}" data-no="${it.no}" data-key="${esc(key)}" data-v="${esc(x.value)}" title="${esc(`${x.value} ${x.label || ""}`)}">${esc(x.value)}</button>`;
   }).join("");
-  const odd = m && !c.scale.some((x) => x.value === cur) ? `<span class="odd">${esc(fmtVal(cur))}</span>` : "";
-  const hist = n > 1 ? `<button type="button" class="hist-btn" data-no="${it.no}" data-key="${esc(key)}" title="${esc(tip)}\n（押すと履歴を開いて、直す・消す）">履歴</button>` : "";
-  return `<span class="picks">${btns}</span>${odd}${hist}`;
+  const skip = skipOn(c)
+    ? `<button type="button" class="pick skip${isSkip ? " on" : ""}${isSkip && m.provisional ? " prov" : ""}" data-no="${it.no}" data-key="${esc(key)}" data-skip="1" title="${esc(c.skip_title || SKIP_TITLE)}">${esc(skipLabel(c))}</button>`
+    : "";
+  // 履歴 always takes its place (hidden when empty) and an off-scale value floats in the corner, so nothing moves when they appear.
+  const odd = isNum(cur) && !c.scale.some((x) => x.value === cur) ? `<span class="odd" title="点の表にない値">${esc(fmtVal(cur))}</span>` : "";
+  const hist = n > 1
+    ? `<button type="button" class="hist-btn" data-no="${it.no}" data-key="${esc(key)}" title="${esc(tip)}\n（押すと履歴を開いて、直す・消す）">履歴</button>`
+    : `<button type="button" class="hist-btn none" tabindex="-1" aria-hidden="true" disabled>履歴</button>`;
+  return `<span class="picks">${btns}${skip}</span>${odd}${hist}`;
 }
 function bindScoreCells(root) {
   root.querySelectorAll("button.pick").forEach((b) => {
     b.onclick = (e) => {
       e.stopPropagation();
-      const no = Number(b.dataset.no), key = b.dataset.key, v = Number(b.dataset.v);
+      const no = Number(b.dataset.no), key = b.dataset.key;
+      const skip = b.dataset.skip === "1", v = skip ? null : Number(b.dataset.v);
       if (key !== ALL) voice.variant = key;   // spoken values then go to this column
       select(no, false);
       setCursor(no, false);
       const m = latest(itemByNo(no), key);
-      if (m && m.value === v && !m.provisional) return;   // already this value
-      addMeasurement(no, key, v, { method: "feel" });
+      if (m && !m.provisional && (skip ? m.skip : !m.skip && m.value === v)) return;   // already this value
+      if (skip) addSkip(no, key); else addMeasurement(no, key, v, { method: "feel" });
       renderTable();
       flashRow(no);
       pulsePick(no, key);
@@ -787,7 +807,7 @@ function renderScoreTable() {
   wrap.innerHTML = `<div class="scale-bar"><span class="scale-title">${esc(c.scale_title || "点")}</span>${chips}</div>
     <table class="items score" style="width:${tableW}">${colgroup}<thead><tr>${head}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols.length}" class="empty">項目なし</td></tr>`}</tbody></table>
-    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。押し直すと置き換わり、前の点は履歴に残る（「履歴」かマスのすき間のダブルクリックで、直す・消す）。声なら「1番」「ブイ2」「3」のように言うと、太い枠が動いてボタンが押される。</div>`;
+    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。${skipOn(c) ? `「${esc(skipLabel(c))}」＝ 試す意味がない（点を付けずに飛ばす）。` : ""}押し直すと置き換わり、前の点は履歴に残る（「履歴」かマスのすき間のダブルクリックで、直す・消す）。声なら「1番」「ブイ2」「3」のように言うと、太い枠が動いてボタンが押される。</div>`;
   wrap.querySelectorAll("img[data-thumb]").forEach((img) => {
     state.backend.imageUrl(c.id, img.dataset.thumb).then((u) => { img.src = u; }, () => img.remove());
   });
@@ -998,7 +1018,7 @@ function openEditor(no, key, anchor) {
       <div class="row"><label></label><label><input id="pv-prov" type="checkbox"> ${PROV_TEXT}</label></div>
       <div class="btns"><button type="button" id="pv-close">閉じる</button><button type="button" class="primary" id="pv-add">追加</button></div>
       ${list.length ? `<ul class="hist-list">${list.map(({ m, i }) => `<li>
-        <span class="v${m.provisional ? " prov" : ""}">${esc(fmt(m.value))}</span><span>${esc(m.date || "")}</span>
+        <span class="v${m.provisional ? " prov" : ""}">${esc(m.skip ? skipLabel(state.campaign) : fmt(m.value))}</span><span>${esc(m.date || "")}</span>
         <span class="n" title="${esc(m.note || "")}">${m === lt ? "★ " : ""}${esc([methodLabel(m.method), byLabel(m.by), m.note].filter(Boolean).join(" · "))}</span>
         <label title="${PROV_TEXT}"><input type="checkbox" data-prov="${i}" ${m.provisional ? "checked" : ""}>仮</label>
         <button type="button" class="small" data-del="${i}" title="この測定値を削除">×</button></li>`).join("")}</ul>` : ""}`;
@@ -1057,6 +1077,7 @@ const VOICE_HELP = [
   ["「ブイ1」「V2」「バリアント3」「共通」", "バリアントを切り替え"],
   ["「はい」「OK」", "確認待ちの値を記録"],
   ["「取り消し」「戻して」", "直前の音声入力を取り消す"],
+  ["「スキップ」", "点数の表で、今の枠を「試す意味がない」にして次の行へ"],
   ["「保存」", "すぐ保存"],
 ];
 function openVoiceHelp(anchor) {
@@ -1534,6 +1555,21 @@ function handleTranscripts(alts) {
       if (voice.pending) { voice.pending = null; vlog(raw, "確認待ちを破棄"); break; }
       const e = [...voice.log].reverse().find((x) => x.undo && !x.undone);
       if (e) undoEntry(e); else vlog(raw, "取り消す記録がありません");
+      break;
+    }
+    case "skip": {
+      if (!skipOn(state.campaign)) { vlog(raw, "スキップは点数の表だけで使えます"); break; }
+      const no = r.no ?? voice.cursor;
+      const it = no != null ? itemByNo(no) : null;
+      if (!it) { vlog(raw, `${no ?? "?"}番の項目がありません`); break; }
+      const k = voiceKey(it);
+      if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
+      const m = addSkip(no, k.key, { note: "音声入力" });
+      voice.pending = null;
+      renderTable(); flashRow(no); pulsePick(no, k.key);
+      vlog(raw, `${no}番${k.key === ALL ? "" : ` ${k.key}`} = ${skipLabel(state.campaign)}`, { no, m });
+      speak(`${no}番、スキップ`);
+      moveCursor(1);
       break;
     }
     case "save": vlog(raw, "保存"); save(); break;

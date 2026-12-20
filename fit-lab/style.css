@@ -58,7 +58,7 @@
   /* table column widths (overridden from saved prefs) */
   --w-no: 3em; --w-name: 13em; --w-part: 6.5em; --w-kind: 4.8em; --w-dir: 3.4em; --w-mate: 7.5em;
   --w-cad: 6.6ch; --w-meas: 7.4ch; --w-d: 6.6ch;
-  --w-thumb: 64px; --w-sname: 6.5em; --w-spart: 18em; --w-score: 13.4em;
+  --w-thumb: 64px; --w-sname: 6.5em; --w-spart: 18em; --w-score: 19em;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -192,12 +192,16 @@ table.items.score td.meas { white-space: nowrap; }
 .picks { display: inline-flex; gap: 2px; vertical-align: middle; }
 button.pick { width: 1.75em; height: 2em; padding: 0; font-weight: 700; font-size: 14px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
 button.pick:hover { border-color: var(--accent); color: var(--text); }
-button.pick.on { color: #fff; border: 2px solid var(--text); background: var(--accent); }
+button.pick.on { color: #fff; border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); background: var(--accent); }   /* same 1px border as off: the button does not grow */
 button.pick.on.s-ok { background: #2ea043; } button.pick.on.s-near { background: #c98a12; } button.pick.on.s-far { background: #d1453b; }
 button.pick.prov { font-style: italic; border-color: var(--prov-text); color: var(--prov-text); }
+button.pick.skip { width: 4.6em; height: 2.55em; margin-left: 4px; font-size: 11px; font-weight: 600; }   /* same 28px height as the number buttons */
+button.pick.skip.on { background: #6e7781; color: #fff; }
 button.hist-btn { margin-left: 3px; padding: 0 3px; height: 2em; font-size: 11px; color: var(--muted); border: 1px solid transparent; background: transparent; cursor: pointer; vertical-align: middle; }
 button.hist-btn:hover { border-color: var(--line); color: var(--text); }
-table.items.score .odd { margin-left: 3px; font-weight: 700; }
+button.hist-btn.none { visibility: hidden; pointer-events: none; }
+table.items.score td.sc { position: relative; }
+table.items.score .odd { position: absolute; top: 1px; right: 3px; font-size: 11px; font-weight: 700; color: var(--prov-text); pointer-events: none; }   /* floats: takes no room */
 table.items.score td.sc.vfocus { outline: 3px solid var(--accent); outline-offset: -3px; background: var(--accent-weak); }
 table.items.score th.sc.vfocus { background: var(--accent); color: var(--accent-text); }
 table.items.score th.sc.vfocus .vsub { color: var(--accent-text); }

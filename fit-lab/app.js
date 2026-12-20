@@ -1279,7 +1279,7 @@ const engine = {
 };
 // Words this page understands, given to the engine as the transcription prompt (200 characters max).
 // The base was checked against the real model: 「ブイ2」→「V2」, 「ブイいち 7」→「V1 7」, 「取り消し」.
-const PROMPT_BASE = "1番 8.45。2番 12.3。V2。8番 V1。取り消し。次。";
+const PROMPT_BASE = "1番 8.45。2番 12.3。8行1列 3。V2。取り消し。次。";
 const PROMPT_MAX = 200;
 
 /** Route the next session uses: the saved choice, else the engine when it is connected. */

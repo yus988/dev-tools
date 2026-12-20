@@ -1,0 +1,12 @@
+{
+  "name": "fit-lab",
+  "productName": "fit-lab",
+  "appId": "com.yus988.devtools.fitlab",
+  "toolDir": "fit-lab",
+  "server": { "script": "serve.py", "args": ["--root", "${data}", "--port", "${port}"] },
+  "port": 8775,
+  "info": "/api/info",
+  "dataArg": "フォルダ（campaign の置き場）",
+  "shutdown": null,
+  "icon": "icons/fit-lab.png"
+}

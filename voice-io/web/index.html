@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='22' y='6' width='20' height='34' rx='10' fill='%2338bdf8'/%3E%3Cpath d='M14 30a18 18 0 0 0 36 0M32 48v10' stroke='%2338bdf8' stroke-width='5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: "Yu Gothic UI", "Meiryo", sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: #1e293b; }
+  h1 { font-size: 18px; margin: 0; }
+  .dirty { visibility: hidden; padding: 2px 8px; background: #f59e0b; color: #1c1917; font-size: 13px; font-weight: bold; }
+  .dirty.on { visibility: visible; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 12px;
+         grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); }
+  section { background: #1e293b; border-radius: 8px; padding: 12px 16px; min-width: 0; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size: 14px; margin: 0 0 8px; color: #94a3b8; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .state { font-size: 24px; font-weight: bold; min-width: 8em; }
+  .pill { display: inline-block; min-width: 9em; text-align: center; padding: 2px 8px; background: #334155; }
+  .pill.on { background: #166534; }
+  .banner { min-height: 1.4em; padding: 6px 10px; margin: 6px 0; background: #0f172a; color: #64748b; }
+  .banner.warn { background: #78350f; color: #fde68a; }
+  .banner.err { background: #7f1d1d; color: #fecaca; }
+  select, input[type=text] { font-size: 14px; padding: 6px; background: #0f172a; color: #e2e8f0;
+                             border: 1px solid #475569; flex: 1; min-width: 0; }
+  button { font-size: 14px; padding: 7px 12px; border-radius: 6px; border: 0; cursor: pointer;
+           width: 9em; background: #475569; color: #f8fafc; }
+  button.primary { background: #0284c7; }
+  button.active { background: #16a34a; }
+  .meter { position: relative; height: 14px; background: #0f172a; border: 1px solid #334155; flex: 1; }
+  .meter > div { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #22c55e; }
+  .db { width: 5em; text-align: right; font-variant-numeric: tabular-nums; color: #94a3b8; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border-top: 1px solid #334155; padding: 6px 0; }
+  .t { color: #64748b; font-size: 12px; }
+  .empty { color: #64748b; }
+  .hint { min-height: 1.4em; color: #94a3b8; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">{{TITLE}}</h1>
+  <span id="dirty" class="dirty">未 commit の変更あり</span>
+</header>
+<main>
+  <section class="wide">
+    <h2>状態</h2>
+    <div class="row">
+      <span class="state" id="state">つないでいます…</span>
+      <span class="pill" id="mic">マイク: 閉</span>
+      <span class="pill" id="speech">声: なし</span>
+      <span class="pill" id="speaking">読み上げ: なし</span>
+    </div>
+    <div class="banner" id="stale"></div>
+    <div class="banner" id="notice"></div>
+    <div class="banner" id="error"></div>
+  </section>
+
+  <section>
+    <h2>マイク</h2>
+    <div class="row"><select id="input"></select></div>
+    <div class="row">
+      <div class="meter"><div id="meter"></div></div>
+      <span class="db" id="db">-- dB</span>
+    </div>
+    <div class="row">
+      <button id="listen" type="button">試しに聞く</button>
+      <span class="hint" id="listenHint">マイクは、どれかのツールが聞いている間だけ開きます。</span>
+    </div>
+  </section>
+
+  <section>
+    <h2>スピーカー</h2>
+    <div class="row"><select id="output"></select></div>
+    <div class="row"><input id="sayText" type="text" value="読み上げの試しです"></div>
+    <div class="row">
+      <button id="say" type="button" class="primary">試しに読み上げ</button>
+      <button id="stopSay" type="button">読み上げを停止</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>つないでいるツール</h2>
+    <ul id="clients"></ul>
+  </section>
+
+  <section>
+    <h2>聞き取った文</h2>
+    <ul id="history"></ul>
+  </section>
+</main>
+<script src="/client.js"></script>
+<script src="/page.js"></script>
+</body>
+</html>

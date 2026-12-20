@@ -1,0 +1,12 @@
+{
+  "name": "adscope",
+  "productName": "adscope",
+  "appId": "com.yus988.devtools.adscope",
+  "toolDir": "ad-bench",
+  "server": { "script": "adscope.py", "args": ["--data", "${data}", "--port", "${port}", "--no-open"] },
+  "port": 8195,
+  "info": "/api/info",
+  "dataArg": "フォルダ（boards・procedures・runs の置き場）",
+  "shutdown": "/api/quit",
+  "icon": "icons/adscope.png"
+}

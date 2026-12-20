@@ -8,6 +8,7 @@ Serves the fit-lab web app and a data root of campaigns:
 
 Routes
     GET  /                       app (index.html, app.js, style.css)
+    GET  /api/info               {"app": "fit-lab", "version", "branch", "commit", "dirty"} (the desktop shell checks it)
     GET  /data/<id>/<path>       files inside a campaign folder (images)
     GET  /api/campaigns          list of campaign summaries
     GET  /api/campaigns/<id>     campaign.json
@@ -26,6 +27,7 @@ import mimetypes
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from http import HTTPStatus
@@ -42,6 +44,20 @@ APP_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js"
              "/style.css": "style.css"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 MAX_BODY = 20 * 1024 * 1024
+
+
+def git_info() -> dict:
+    """Branch, short commit and whether this folder has uncommitted changes (None where git cannot tell)."""
+    def git(*args):
+        try:
+            r = subprocess.run(["git", "-C", str(APP_DIR), *args], capture_output=True, text=True, timeout=5,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout.strip() if r.returncode == 0 else None
+    status = git("status", "--porcelain", "--", ".")
+    return {"branch": git("rev-parse", "--abbrev-ref", "HEAD"), "commit": git("rev-parse", "--short", "HEAD"),
+            "dirty": None if status is None else bool(status)}
 
 
 def campaign_summary(cid: str, data: dict) -> dict:
@@ -151,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         if path in APP_FILES:
             self.send_file(APP_DIR / APP_FILES[path])
+        elif path == "/api/info":
+            self.send_json({"app": "fit-lab", "version": self.server_version.split("/")[1], **git_info()})
         elif path == "/api/campaigns":
             self.list_campaigns()
         elif path.startswith("/api/campaigns/"):

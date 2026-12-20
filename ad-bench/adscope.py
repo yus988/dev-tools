@@ -9,7 +9,7 @@ while this runs. Input only: the analog outputs (W1/W2) are never driven.
 <folder> (default: $AD_BENCH_DATA or the current directory) holds boards/,
 procedures/ and runs/; nothing in this script is board- or project-specific.
 
-API (see README.md): GET /api/status /api/frame /api/measure,
+API (see README.md): GET /api/info /api/status /api/frame /api/measure,
 POST /api/config /api/run /api/stop /api/single /api/save /api/record
 /api/connect /api/quit, voice marks: POST /api/mark, GET /api/marks?since=<id>, spoken prompts: POST /api/say,
 the page's speech-recognition log: POST /api/voice, GET /api/voice?since=<id>,
@@ -23,6 +23,7 @@ import math
 import os
 import queue
 import re
+import subprocess
 import threading
 import time
 import webbrowser
@@ -916,6 +917,20 @@ def get_proc_state():
         return dict(PROC_STATE)
 
 
+def git_info():
+    """Branch, short commit and whether this folder has uncommitted changes (None where git cannot tell)."""
+    def git(*args):
+        try:
+            r = subprocess.run(['git', '-C', HERE] + list(args), capture_output=True, text=True, timeout=5,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout.strip() if r.returncode == 0 else None
+    status = git('status', '--porcelain', '--', '.')
+    return {'branch': git('rev-parse', '--abbrev-ref', 'HEAD'), 'commit': git('rev-parse', '--short', 'HEAD'),
+            'dirty': None if status is None else bool(status)}
+
+
 class Handler(BaseHTTPRequestHandler):
     scope = None
     server_version = 'adscope/1'
@@ -976,6 +991,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ('/', '/index.html'):
             with open(PAGE, 'rb') as f:
                 self._send(200, f.read(), 'text/html')
+        elif path == '/api/info':
+            self._send(200, dict({'app': 'adscope', 'version': self.server_version.split('/')[1]}, **git_info()))
         elif path == '/api/status':
             self._send(200, sc.status())
         elif path == '/api/frame':

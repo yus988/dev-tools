@@ -1,0 +1,18 @@
+{
+  "name": "dev-tools-desktop-shell",
+  "productName": "dev-tools desktop shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "dev-tools のツール（fit-lab・adscope）を repo のサーバーで起動し、Electron の窓で開く外枠",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "node scripts/setup-electron.js && electron .",
+    "icons": "uv run --no-project --with pillow python scripts/make_icons.py",
+    "dist": "node scripts/dist.js"
+  },
+  "devDependencies": {
+    "electron": "44.4.5",
+    "electron-builder": "26.16.1"
+  }
+}

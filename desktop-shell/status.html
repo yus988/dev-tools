@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>起動中</title>
+<style>
+  :root { --bg: #ffffff; --fg: #1b1f24; --fg-2: #4a5360; --track: #d5e3e1; --accent: #0f766e; --err: #b42318;
+    --pre-bg: #f3f5f7; --btn-bg: #ffffff; --line: #c9d1d9; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #16191e; --fg: #eef1f5; --fg-2: #b4bcc8; --track: #263533; --accent: #2bb3a6; --err: #ff8a80;
+      --pre-bg: #1e232a; --btn-bg: #222830; --line: #3a434f; }
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", sans-serif; }
+  #wait { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    -webkit-user-select: none; user-select: none; }
+  .spinner { width: 44px; height: 44px; border-radius: 50%; border: 5px solid var(--track);
+    border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  /* 文言が変わっても位置がずれないように高さを固定する */
+  #status { margin: 0; font-size: 16px; color: var(--fg-2); height: 48px; width: 420px; text-align: center; line-height: 24px; }
+  #error { display: none; box-sizing: border-box; height: 100%; padding: 24px 28px; flex-direction: column; gap: 12px; }
+  #error h1 { color: var(--err); }
+  #message { margin: 0; white-space: pre-wrap; line-height: 1.6; }
+  #output { flex: 1; min-height: 80px; margin: 0; padding: 10px 12px; overflow: auto; background: var(--pre-bg);
+    border: 1px solid var(--line); border-radius: 6px; font: 13px/1.45 Consolas, "Cascadia Mono", monospace;
+    white-space: pre-wrap; word-break: break-all; }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  button { font: inherit; font-size: 14px; padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line);
+    background: var(--btn-bg); color: var(--fg); cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  body.failed #wait { display: none; }
+  body.failed #error { display: flex; }
+</style>
+</head>
+<body>
+  <div id="wait">
+    <div class="spinner" aria-hidden="true"></div>
+    <h1 id="name"></h1>
+    <p id="status" role="status">起動中…</p>
+  </div>
+  <div id="error">
+    <h1>起動できませんでした</h1>
+    <p id="message"></p>
+    <pre id="output" aria-label="サーバーの出力"></pre>
+    <div class="buttons">
+      <button class="primary" id="retry">再試行</button>
+      <button id="choose">データの場所を変更</button>
+      <button id="log">ログを開く</button>
+      <button id="quit">閉じる</button>
+    </div>
+  </div>
+  <script>
+    const name = new URLSearchParams(location.search).get('name') || ''
+    document.getElementById('name').textContent = name
+    document.title = name
+    window.setStatus = (text) => {
+      document.body.classList.remove('failed')
+      document.getElementById('status').textContent = text
+    }
+    window.showError = (message, output) => {
+      document.getElementById('message').textContent = message
+      document.getElementById('output').textContent = output || '（出力なし）'
+      document.body.classList.add('failed')
+      const pre = document.getElementById('output')
+      pre.scrollTop = pre.scrollHeight
+    }
+    const api = window.desktopShell
+    document.getElementById('retry').onclick = () => api.retry()
+    document.getElementById('choose').onclick = () => api.chooseData()
+    document.getElementById('log').onclick = () => api.openLog()
+    document.getElementById('quit').onclick = () => api.quit()
+  </script>
+</body>
+</html>

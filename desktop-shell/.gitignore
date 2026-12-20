@@ -1,0 +1,5 @@
+node_modules/
+dist/
+app-config.json
+# Electron と electron-builder のダウンロードのキャッシュ（scripts/setup-electron.js・dist.js）
+.cache/

@@ -91,6 +91,13 @@
     if (/^(次|つぎ|ねくすと)(へ|に)?$/.test(pre)) return out({ type: "next" });
     if (/^(前|まえ|もどる|戻る)(へ|に)?$/.test(pre)) return out({ type: "prev" });
     if (/^(共通|きょうつう|ぜんぶ|全部)$/.test(pre)) return out({ type: "variant", variant: "*" });
+    // "8番 ブイ1" / "8番のV1": move the cursor and switch the column in one go
+    const cv = pre.match(/^(.+?)(?:番目|ばんめ|番|ばん)(?:の)?(?:v|ぶい|ゔい)(.+)$/);
+    if (cv) {
+      const no = numeralize(cv[1]).replace(FILLER_RE, "");
+      const vn = numeralize(cv[2]).replace(FILLER_RE, "");
+      if (/^\d+$/.test(no) && /^\d+$/.test(vn)) return out({ type: "cursor", no: parseInt(no, 10), variant: parseInt(vn, 10) });
+    }
     const vm = pre.match(/^(?:v|ぶい|ゔい|ばりあんと|へんしゅ)(.+)$/);
     if (vm) {
       const n = numeralize(vm[1]).replace(FILLER_RE, "");

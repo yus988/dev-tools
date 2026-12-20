@@ -244,3 +244,23 @@ def test_listener_prompts_are_joined_for_transcription(cfg, home):
     rig.run(mark=1.0)
     assert rig.transcriber.prompts == ["1番 8.45。V2。", "1番 8.45。V2。 クロード", None]
     assert eng.status()["listeners"][0]["prompt"] is None
+
+
+def test_prompt_echo_is_dropped(cfg, home):
+    from voiceio.engine import prompt_echo
+
+    p = "1番 8.45。V2。取り消し。次。12番。13番。"
+    assert prompt_echo("13番。12番。12番。12番。13番。13番。13番。 curated。", p)
+    assert prompt_echo("6番。12番。13番。", p)
+    assert not prompt_echo("8番。V1。", p)
+    assert not prompt_echo("1番 8.45。", p)
+    assert not prompt_echo("明日の予定を教えて。それとメールも見て。以上。", None)
+    rig = Rig(cfg, home, texts=["12番。13番。12番。", "8番。V1。"]).ready()
+    eng = rig.engine
+    c = eng.connect("fit-lab")
+    eng.set_listen(c.id, True, prompt=p)
+    rig.run(mark=0.5)
+    rig.run(mark=1.0)
+    rig.run(mark=0.5)
+    rig.run(mark=1.0)
+    assert [u["text"] for u in events(c, "utterance")] == ["8番。V1。"]

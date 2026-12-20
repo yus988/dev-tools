@@ -581,6 +581,7 @@ function viewItems() {
     <div class="toolbar">
       ${score ? "" : `<label title="↑↓・ホイールの刻み（Shift で 10 倍）">刻み <select id="step-sel">${["0.01", "0.05", "0.1"].map((s) => `<option${s === step ? " selected" : ""}>${s}</option>`).join("")}</select></label>`}
       ${score ? "" : `<label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>`}
+      <label title="値を入れた後にカーソルが進む向き（「次」「前」も同じ向き）。右は行の終わりで次の行の最初の列へ">進む向き <select id="dir-sel"><option value="down">下（番号）</option><option value="right">右（${score ? "列" : esc(c.variant_label || "バリアント")}）</option></select></label>
       <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力"></button>
       <button type="button" id="voice-help-btn" class="small help-btn" title="音声コマンドの一覧">?</button>
       <label title="声を文字にする仕組み（ブラウザごとに覚える）。声のエンジンは PC の中で認識し、どのブラウザでも動く">認識 <select id="route-sel"><option value="engine">声のエンジン（PC の中）</option><option value="browser">ブラウザ（Chrome・Edge）</option></select></label>
@@ -605,6 +606,8 @@ function viewItems() {
   renderImage();
   if ($("#step-sel")) $("#step-sel").onchange = (e) => prefSet("step", e.target.value);
   if ($("#var-sel")) $("#var-sel").onchange = (e) => { voice.variant = e.target.value; voice.pending = null; renderLive(); };
+  $("#dir-sel").value = voiceDir();
+  $("#dir-sel").onchange = (e) => { prefSet("voice-advance", e.target.value === "right" ? "right" : null); dlog("voice", `進む向き: ${e.target.value === "right" ? "右" : "下"}`); };
   $("#readback").onchange = (e) => prefSet("readback", e.target.checked ? "1" : null);
   $("#voice-btn").onclick = () => (voice.on ? stopVoice() : startVoice());
   $("#mic-sel").onchange = (e) => {
@@ -1064,6 +1067,7 @@ const VOICE_HELP = [
   ["「5番」", "カーソルを 5 番へ"],
   ["「次」「前」", "カーソルを移動"],
   ["「ブイ1」「V2」「バリアント3」「共通」", "バリアントを切り替え"],
+  ["「8番 ブイ1」", "番号と列を一度に選ぶ"],
   ["「はい」「OK」", "確認待ちの値を記録"],
   ["「取り消し」「戻して」", "直前の音声入力を取り消す"],
   ["「保存」", "すぐ保存"],
@@ -1194,6 +1198,29 @@ function pulsePick(no, key) {
   if (!b) return;
   b.classList.remove("pressed"); void b.offsetWidth; b.classList.add("pressed");
 }
+const voiceDir = () => (prefGet("voice-advance", "down") === "right" ? "right" : "down");
+/** Move to the next / previous cell in the chosen direction: down = next item (same column),
+ *  right = next column of the same item, then the first column of the next item. */
+function advanceCursor(step) {
+  const c = state.campaign;
+  const it = itemByNo(voice.cursor);
+  const vids = variantIds(c).filter((v) => v !== ALL);
+  const k = vids.indexOf(voice.variant);
+  if (voiceDir() === "right" && it && vids.length > 1 && k >= 0 && itemKeys(c, it)[0] !== ALL) {
+    const nk = k + step;
+    if (nk >= 0 && nk < vids.length) { setVariant(vids[nk]); setCursor(voice.cursor); return; }
+    const items = c.items || [];
+    const i = items.findIndex((x) => x.no === voice.cursor);
+    if ((step > 0 && i >= items.length - 1) || (step < 0 && i <= 0)) { setCursor(voice.cursor); return; }  // at the very end: stay
+    setVariant(step > 0 ? vids[0] : vids[vids.length - 1]);
+  }
+  moveCursor(step);
+}
+function setVariant(id) {
+  voice.variant = id;
+  const sel = $("#var-sel"); if (sel) sel.value = id;
+  markFocus();
+}
 function moveCursor(dir) {
   const items = state.campaign.items || [];
   const i = items.findIndex((x) => x.no === voice.cursor);
@@ -1221,7 +1248,7 @@ const engine = {
 };
 // Words this page understands, given to the engine as the transcription prompt (200 characters max).
 // The base was checked against the real model: 「ブイ2」→「V2」, 「ブイいち 7」→「V1 7」, 「取り消し」.
-const PROMPT_BASE = "1番 8.45。2番 12.3。V2。V3 0.5。取り消し。次。";
+const PROMPT_BASE = "1番 8.45。2番 12.3。V2。8番 V1。取り消し。次。";
 const PROMPT_MAX = 200;
 
 /** Route the next session uses: the saved choice, else the engine when it is connected. */
@@ -1231,9 +1258,10 @@ function voiceRoute() {
   return engine.connected ? "engine" : "browser";
 }
 function voicePrompt(c) {
-  const extra = ["前。", "はい。", "保存。", "共通。"];
-  for (const v of variantIds(c)) if (v !== ALL && !/^V[1-3]$/i.test(v)) extra.push(`${v}。`);
-  for (const it of c.items || []) if (isNum(it.no) && it.no > 2) extra.push(`${it.no}番。`);
+  // Keep it short: a long list of "N番。" made Whisper write the list back on short or unclear sounds
+  // (12/20: "13番。12番。12番。…"). Only the column names the base does not cover are added.
+  const extra = ["前。", "保存。"];
+  for (const v of variantIds(c)) if (v !== ALL && !/^V\d+(\s|$)/i.test(v)) extra.push(`${v}。`);  // "V1 0.25" is spoken 「ブイ1」
   let p = PROMPT_BASE;
   for (const w of extra) { if ((p + w).length > PROMPT_MAX) break; p += w; }
   return p;
@@ -1632,7 +1660,7 @@ function applyVoice(no, key, value, raw, advance) {
   const label = `${no}番${key === ALL ? "" : ` ${key}`} = ${fmtV(value)}`;
   vlog(raw, label, { no, m });
   speak(`${no}番、${fmtV(value)}`);
-  if (advance) moveCursor(1); else setCursor(no);
+  if (advance) advanceCursor(1); else setCursor(no);
 }
 
 /** Final transcript alternatives from the recogniser (also the entry point for tests). */
@@ -1666,12 +1694,21 @@ function handleTranscripts(alts) {
       if (voice.pending) { const p = voice.pending; applyVoice(p.no, p.key, p.value, raw, true); }
       else vlog(raw, "確認待ちの値はありません");
       break;
-    case "cursor":
-      if (itemByNo(r.no)) { voice.pending = null; setCursor(r.no); vlog(raw, `${r.no}番へ移動`); }
-      else vlog(raw, `${r.no}番の項目がありません`);
+    case "cursor": {
+      if (!itemByNo(r.no)) { vlog(raw, `${r.no}番の項目がありません`); break; }
+      let col = "";
+      if (r.variant != null) {
+        const vs = (state.campaign.variants || []).map((v) => v.id);
+        const id = vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];
+        if (!id) { vlog(raw, `バリアント ${r.variant} はありません`); break; }
+        setVariant(id); col = ` ${id}`;
+      }
+      voice.pending = null; setCursor(r.no); vlog(raw, `${r.no}番${col}へ移動`);
+      if (col) speak(`${r.no}番、${col.trim()}`);
       break;
-    case "next": voice.pending = null; moveCursor(1); vlog(raw, "次へ"); break;
-    case "prev": voice.pending = null; moveCursor(-1); vlog(raw, "前へ"); break;
+    }
+    case "next": voice.pending = null; advanceCursor(1); vlog(raw, "次へ"); break;
+    case "prev": voice.pending = null; advanceCursor(-1); vlog(raw, "前へ"); break;
     case "variant": {
       const vs = (state.campaign.variants || []).map((v) => v.id);
       const id = r.variant === ALL ? ALL : vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];

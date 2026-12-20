@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as _dt
 import math
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +23,28 @@ ERROR = "error"
 
 # whisper が無音・雑音から作りがちな決まり文句。聞き取った文として配らない
 PHANTOM_PHRASES = ["ご視聴ありがとうございました", "チャンネル登録", "最後までご視聴", "字幕作成"]
+_SENT_SPLIT = re.compile(r"[。、！？!?\s]+")  # 「.」は小数点なので区切りにしない
+
+
+def _sentences(text: str) -> list[str]:
+    return [x for x in _SENT_SPLIT.split(text or "") if x]
+
+
+def prompt_echo(text: str, prompt: str | None) -> bool:
+    """短い・はっきりしない音で、文字起こしが前置きをなぞった文を出したか。
+
+    同じ文が 3 回以上くり返す、または 3 つ以上の文のほとんど（3 分の 2 以上）が前置きにある文なら、そうとみなす。
+    （例: 前置きに「12番。13番。」があり、出てきたのが「13番。12番。12番。12番。13番。」）
+    """
+    parts = _sentences(text)
+    if len(parts) < 3:
+        return False
+    if max(parts.count(x) for x in set(parts)) >= 3:
+        return True
+    if prompt:
+        known = set(_sentences(prompt))
+        return sum(1 for x in parts if x in known) * 3 >= len(parts) * 2
+    return False
 LEVEL_INTERVAL_S = 0.1
 CONN_QUEUE_MAX = 2000
 HISTORY_MAX = 50
@@ -467,6 +490,10 @@ class Engine:
             return
         text = (text or "").strip()
         if not text or any(p in text for p in PHANTOM_PHRASES):
+            return
+        if prompt_echo(text, prompt):
+            with self._lock:
+                self._log("捨てた", "前置きの書き出しとみられる文を捨てました")
             return
         with self._lock:
             utt = {

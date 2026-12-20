@@ -10,6 +10,11 @@ const pick = (r) => {
   return o;
 };
 const cases = [
+  ["8番。V1。", { type: "cursor", no: 8, variant: 1 }],
+  ["8番 ブイ1", { type: "cursor", no: 8, variant: 1 }],
+  ["はちばんのぶいに", { type: "cursor", no: 8, variant: 2 }],
+  ["12番V3", { type: "cursor", no: 12, variant: 3 }],
+
   // item number + value
   ["1番8.45", { type: "set", no: 1, value: 8.45 }],
   ["1番 8.45", { type: "set", no: 1, value: 8.45 }],

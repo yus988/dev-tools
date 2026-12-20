@@ -142,10 +142,14 @@ class VoicevoxEngine:
 def voicevox_engine_paths(configured: str = "") -> list[Path]:
     """VOICEVOX のエンジン（run.exe）がありそうな場所。"""
     paths = [Path(configured)] if configured else []
-    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles")):
+    for base in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles"), os.environ.get("ProgramW6432")):
         if base:
             for sub in (r"Programs\VOICEVOX", "VOICEVOX"):
                 paths += [Path(base) / sub / "vv-engine" / "run.exe", Path(base) / sub / "run.exe"]
+    # VOICEVOX のアプリで足したエンジン（.vvpp）。本体の声（四国めたん・ずんだもん・春日部つむぎ…）の入ったもの
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        paths += sorted((Path(appdata) / "voicevox" / "vvpp-engines").glob("VOICEVOX_Engine*/run.exe"))
     return paths
 
 

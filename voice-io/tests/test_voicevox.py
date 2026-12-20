@@ -117,3 +117,16 @@ def test_chooser_starts_engine_once_it_is_installed(tmp_path, monkeypatch):
     chooser.check(wait_s=0)
     chooser.check(wait_s=0)
     assert started == [[str(exe)]]  # 入れた後の最初の確かめで 1 回だけ起動する
+
+
+def test_engine_paths_include_vvpp_engine(tmp_path, monkeypatch):
+    from voiceio.tts import voicevox_engine_paths
+
+    exe = tmp_path / "voicevox" / "vvpp-engines" / "VOICEVOX_Engine+abc" / "run.exe"
+    other = tmp_path / "voicevox" / "vvpp-engines" / "VOICEVOX_Nemo_Engine+def" / "run.exe"
+    for f in (exe, other):
+        f.parent.mkdir(parents=True)
+        f.write_bytes(b"")
+    monkeypatch.setenv("APPDATA", str(tmp_path))
+    paths = voicevox_engine_paths()
+    assert exe in paths and other not in paths

@@ -198,6 +198,12 @@ button.pick.prov { font-style: italic; border-color: var(--prov-text); color: va
 button.hist-btn { margin-left: 3px; padding: 0 3px; height: 2em; font-size: 11px; color: var(--muted); border: 1px solid transparent; background: transparent; cursor: pointer; vertical-align: middle; }
 button.hist-btn:hover { border-color: var(--line); color: var(--text); }
 table.items.score .odd { margin-left: 3px; font-weight: 700; }
+table.items.score td.sc.vfocus { outline: 3px solid var(--accent); outline-offset: -3px; background: var(--accent-weak); }
+table.items.score th.sc.vfocus { background: var(--accent); color: var(--accent-text); }
+table.items.score th.sc.vfocus .vsub { color: var(--accent-text); }
+button.pick.pressed { animation: pressed 0.9s ease-out; }
+@keyframes pressed { 0% { transform: scale(1.5); box-shadow: 0 0 0 6px var(--accent); } 100% { transform: scale(1); box-shadow: none; } }
+.browser-warn b { margin-right: 6px; }
 table.items.score .lbl { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .s-ok { background: var(--zero); } .s-near { background: var(--pos1); } .s-far { background: var(--pos3); }
 

@@ -578,7 +578,7 @@ function viewItems() {
   $("#view").innerHTML = `<div class="campaign">${campaignChrome("items")}
     <div class="toolbar">
       ${score ? "" : `<label title="↑↓・ホイールの刻み（Shift で 10 倍）">刻み <select id="step-sel">${["0.01", "0.05", "0.1"].map((s) => `<option${s === step ? " selected" : ""}>${s}</option>`).join("")}</select></label>`}
-      <label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>
+      ${score ? "" : `<label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>`}
       <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力（Chrome / Edge）"></button>
       <button type="button" id="voice-help-btn" class="small help-btn" title="音声コマンドの一覧">?</button>
       <label class="mic-pick" title="音声入力に使うマイク（ブラウザごとに覚える）">マイク <select id="mic-sel"><option value="">既定のマイク</option></select></label>
@@ -586,7 +586,7 @@ function viewItems() {
       <label title="記録した値を読み上げる"><input type="checkbox" id="readback"${prefGet("readback", "") === "1" ? " checked" : ""}> 読み上げ</label>
       <div class="live" id="live"><span class="st" id="live-st"></span><span id="live-text"></span></div>
     </div>
-    ${BROWSER.ok ? "" : `<div class="browser-warn">このブラウザ（${esc(BROWSER.name)}）では、声が文字になりません（マイクのレベルは動いても、認識のサービスにつながらない）。音声入力は Chrome か Edge で開いてください。<button type="button" class="small" id="copy-url">この URL をコピー</button></div>`}
+    ${BROWSER.ok ? "" : `<div class="browser-warn"><b>声で入れるときは、Chrome か Edge で開いてください。</b>このブラウザ（${esc(BROWSER.name)}）では、マイクのバーは動いても声が文字になりません。ボタンでの入力はこのままで使えます。<button type="button" class="small" id="copy-url">この URL をコピー</button></div>`}
     <div class="voice-log" id="voice-log"${voice.on ? "" : " hidden"}></div>
     <details class="diag" id="diag"${prefGet("diag-open", "") === "1" ? " open" : ""}><summary>音声の診断</summary>
       <div class="diag-body">
@@ -600,7 +600,7 @@ function viewItems() {
   bindSplitter();
   renderImage();
   if ($("#step-sel")) $("#step-sel").onchange = (e) => prefSet("step", e.target.value);
-  $("#var-sel").onchange = (e) => { voice.variant = e.target.value; voice.pending = null; renderLive(); };
+  if ($("#var-sel")) $("#var-sel").onchange = (e) => { voice.variant = e.target.value; voice.pending = null; renderLive(); };
   $("#readback").onchange = (e) => prefSet("readback", e.target.checked ? "1" : null);
   $("#voice-btn").onclick = () => (voice.on ? stopVoice() : startVoice());
   $("#mic-sel").onchange = (e) => {
@@ -733,7 +733,7 @@ function scoreCell(c, it, key) {
     return `<button type="button" class="pick${on ? " on" + scoreClass(c, x.value) : ""}${on && m.provisional ? " prov" : ""}" data-no="${it.no}" data-key="${esc(key)}" data-v="${esc(x.value)}" title="${esc(`${x.value} ${x.label || ""}`)}">${esc(x.value)}</button>`;
   }).join("");
   const odd = m && !c.scale.some((x) => x.value === cur) ? `<span class="odd">${esc(fmtVal(cur))}</span>` : "";
-  const hist = n ? `<button type="button" class="hist-btn" data-no="${it.no}" data-key="${esc(key)}" title="${esc(tip)}\n（押すと履歴・直す・消す）">${n}×</button>` : "";
+  const hist = n > 1 ? `<button type="button" class="hist-btn" data-no="${it.no}" data-key="${esc(key)}" title="${esc(tip)}\n（押すと履歴を開いて、直す・消す）">履歴</button>` : "";
   return `<span class="picks">${btns}</span>${odd}${hist}`;
 }
 function bindScoreCells(root) {
@@ -741,17 +741,22 @@ function bindScoreCells(root) {
     b.onclick = (e) => {
       e.stopPropagation();
       const no = Number(b.dataset.no), key = b.dataset.key, v = Number(b.dataset.v);
+      if (key !== ALL) voice.variant = key;   // spoken values then go to this column
       select(no, false);
-      if (voice.on) setCursor(no, false);
+      setCursor(no, false);
       const m = latest(itemByNo(no), key);
       if (m && m.value === v && !m.provisional) return;   // already this value
       addMeasurement(no, key, v, { method: "feel" });
       renderTable();
       flashRow(no);
+      pulsePick(no, key);
     };
   });
   root.querySelectorAll("button.hist-btn").forEach((b) => {
     b.onclick = (e) => { e.stopPropagation(); openEditor(Number(b.dataset.no), b.dataset.key, b); };
+  });
+  root.querySelectorAll("td.sc[data-no]").forEach((td) => {
+    td.ondblclick = (e) => { if (!e.target.closest("button")) openEditor(Number(td.dataset.no), td.dataset.key, td); };
   });
 }
 
@@ -764,12 +769,12 @@ function renderScoreTable() {
   const colgroup = `<colgroup>${cols.map((k) => `<col style="width:var(--w-${k})">`).join("")}</colgroup>`;
   const tableW = `calc(${cols.map((k) => `var(--w-${k})`).join(" + ")})`;
   const head = [["no", "No"], ["thumb", "絵"], ["sname", "名称"], ["spart", "説明"]].map(([k, t]) => `<th>${t}${grip(k)}</th>`).join("")
-    + vids.map((v, i) => `<th class="vg sc" title="${esc(vmeta[v]?.label || "")}">${v === ALL ? "全共通" : esc(v)}<span class="vsub">${esc(vmeta[v]?.label || "")}</span>${i === 0 ? grip("score") : ""}</th>`).join("");
+    + vids.map((v, i) => `<th class="vg sc" data-key="${esc(v)}" title="${esc(vmeta[v]?.label || "")}">${v === ALL ? "全共通" : esc(v)}<span class="vsub">${esc(vmeta[v]?.label || "")}</span>${i === 0 ? grip("score") : ""}</th>`).join("");
   const rows = (c.items || []).map((it) => {
     const keys = itemKeys(c, it);
     const cells = keys[0] === ALL && vids[0] !== ALL
-      ? `<td class="c-first meas sc" colspan="${vids.length}">${scoreCell(c, it, ALL)}<span class="lbl">全列共通</span></td>`
-      : vids.map((k) => `<td class="c-first meas sc">${scoreCell(c, it, k)}</td>`).join("");
+      ? `<td class="c-first meas sc" data-no="${it.no}" data-key="${ALL}" colspan="${vids.length}">${scoreCell(c, it, ALL)}<span class="lbl">全列共通</span></td>`
+      : vids.map((k) => `<td class="c-first meas sc" data-no="${it.no}" data-key="${esc(k)}">${scoreCell(c, it, k)}</td>`).join("");
     const tip = [it.name, it.part, it.note].filter(Boolean).join("\n");
     return `<tr data-no="${it.no}" class="${state.selNo === it.no ? "sel" : ""}${voice.on && voice.cursor === it.no ? " cursor" : ""}">
       <td class="num">${esc(it.no)}</td>
@@ -782,7 +787,7 @@ function renderScoreTable() {
   wrap.innerHTML = `<div class="scale-bar"><span class="scale-title">${esc(c.scale_title || "点")}</span>${chips}</div>
     <table class="items score" style="width:${tableW}">${colgroup}<thead><tr>${head}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols.length}" class="empty">項目なし</td></tr>`}</tbody></table>
-    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。押し直すと置き換わり、前の点は履歴に残る。「1×」「2×」で履歴を開いて直す・消す。声なら列を選んで数を言う。</div>`;
+    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。押し直すと置き換わり、前の点は履歴に残る（「履歴」かマスのすき間のダブルクリックで、直す・消す）。声なら「1番」「ブイ2」「3」のように言うと、太い枠が動いてボタンが押される。</div>`;
   wrap.querySelectorAll("img[data-thumb]").forEach((img) => {
     state.backend.imageUrl(c.id, img.dataset.thumb).then((u) => { img.src = u; }, () => img.remove());
   });
@@ -796,6 +801,7 @@ function renderScoreTable() {
   });
   bindScoreCells(wrap);
   bindColGrips();
+  markFocus();
 }
 
 function renderTable() {
@@ -1091,7 +1097,8 @@ function renderLive() {
   } else {
     st = voice.interim ? "聞き取り中" : "待機中";
     const it = voice.cursor != null ? itemByNo(voice.cursor) : null;
-    text = voice.interim || voice.status || (it ? `次: ${it.no}番 ${it.name}` : "");
+    const col = voice.variant && voice.variant !== ALL ? ` · ${voice.variant}` : "";
+    text = voice.interim ? `「${voice.interim}」` : voice.status || (it ? `次: ${it.no}番 ${it.name}${col}` : "");
   }
   live.classList.toggle("pending", !!voice.pending);
   $("#live-st").textContent = st;
@@ -1126,8 +1133,25 @@ function speak(text) {
 function setCursor(no, scroll = true) {
   voice.cursor = no;
   document.querySelectorAll("table.items tbody tr").forEach((tr) => tr.classList.toggle("cursor", voice.on && Number(tr.dataset.no) === no));
+  markFocus();
   if (scroll) select(no, true);
   renderLive();
+}
+/** Score tables: outline the cell the next spoken value goes to (cursor row x current column). */
+function markFocus() {
+  document.querySelectorAll("table.items.score .vfocus").forEach((el) => el.classList.remove("vfocus"));
+  if (!voice.on || !state.campaign || !isScore(state.campaign)) return;
+  const k = CSS.escape(voice.variant || "");
+  document.querySelector(`table.items.score th.sc[data-key="${k}"]`)?.classList.add("vfocus");
+  const td = document.querySelector(`table.items.score td.sc[data-no="${voice.cursor}"][data-key="${k}"]`)
+    || document.querySelector(`table.items.score td.sc[data-no="${voice.cursor}"][data-key="${ALL}"]`);
+  td?.classList.add("vfocus");
+}
+/** Score tables: make the button that was just recorded pulse. */
+function pulsePick(no, key) {
+  const b = document.querySelector(`button.pick.on[data-no="${no}"][data-key="${CSS.escape(key)}"]`);
+  if (!b) return;
+  b.classList.remove("pressed"); void b.offsetWidth; b.classList.add("pressed");
 }
 function moveCursor(dir) {
   const items = state.campaign.items || [];
@@ -1451,6 +1475,7 @@ function applyVoice(no, key, value, raw, advance) {
   voice.pending = null;
   renderTable();
   flashRow(no);
+  pulsePick(no, key);
   const label = `${no}番${key === ALL ? "" : ` ${key}`} = ${fmtV(value)}`;
   vlog(raw, label, { no, m });
   speak(`${no}番、${fmtV(value)}`);
@@ -1500,7 +1525,8 @@ function handleTranscripts(alts) {
       if (!id) { vlog(raw, `バリアント ${r.variant} はありません`); break; }
       voice.variant = id; voice.pending = null;
       const sel = $("#var-sel"); if (sel) sel.value = id;
-      vlog(raw, `バリアント → ${id === ALL ? "共通" : id}`);
+      markFocus();
+      vlog(raw, `${isScore(state.campaign) ? "列" : "バリアント"} → ${id === ALL ? "共通" : id}`);
       speak(id === ALL ? "共通" : id);
       break;
     }

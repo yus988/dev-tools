@@ -54,7 +54,7 @@ UI labels are Japanese; the data keeps English keys (`kind: "hole"` → 穴, `me
   - Provisional values (`provisional: true`, e.g. read from a voice memo, not yet confirmed) are shown in yellow italics, with a tooltip and a legend entry.
   - Click a row to highlight its callout in the image panel (switching image if needed); click a callout to select its row.
   - Layout: the image panel is on the left of the table. Drag the bar between them (default image panel ≈ 33 %), drag header borders to resize columns; double-click either to reset. Widths are remembered per browser (localStorage). Below 1000 px the image panel stacks under the table. Images are scaled to fit the panel.
-  - **Score campaigns** (the campaign has a `scale`): points on a fixed scale (e.g. fit 1–5) instead of measurements. No CAD / Δ columns or step selector; each variant cell has one button per scale value. **A click records the value and saves at once** (no keyboard, no save step). The current value's button is filled green at the middle of the scale, amber a step away and red at the ends. Clicking another value replaces it; the old one stays in the history (edit or delete it from the 履歴 button shown at 2+ entries, or by double-clicking the cell's background). There is no column selector: while voice is on, the cell the next value goes to (voice row × column) is outlined and its column header filled. 「1番」 moves the row, 「ブイ2」 the column, and 「3」 presses that cell's 3 (the button pulses). Clicking a button moves the voice row and column there too. The scale's meanings are listed above the table. A row can show a small picture at its left (the item's `thumb`). A score campaign with no `images` hides the image panel.
+  - **Score campaigns** (the campaign has a `scale`): points on a fixed scale (e.g. fit 1–5) instead of measurements. No CAD / Δ columns or step selector; each variant cell has one button per scale value. **A click records the value and saves at once** (no keyboard, no save step). The current value's button is filled green at the middle of the scale, amber a step away and red at the ends. Clicking another value replaces it; the old one stays in the history (edit or delete it from the 履歴 button shown at 2+ entries, or by double-clicking the cell's background). The skip button after the points marks a cell as not worth trying (no points); by voice say 「スキップ」 (moves to the next row). The 履歴 button keeps its place even with one entry (just invisible) and an off-scale value floats in the cell's corner, so nothing moves when they appear. There is no column selector: while voice is on, the cell the next value goes to (voice row × column) is outlined and its column header filled. 「1番」 moves the row, 「ブイ2」 the column, and 「3」 presses that cell's 3 (the button pulses). Clicking a button moves the voice row and column there too. The scale's meanings are listed above the table. A row can show a small picture at its left (the item's `thumb`). A score campaign with no `images` hides the image panel.
   - The variants and their parameters are in a collapsible バリアント section below the table and on the summary tab.
   - **保存** (or Ctrl+S) writes the whole campaign. The status label shows unsaved changes; leaving the page with unsaved edits asks first.
   - **CSV 出力** — long format, one row per measurement (plus empty rows for unmeasured cells), UTF-8 with BOM for Excel.
@@ -145,6 +145,7 @@ Context: the **current variant** (toolbar バリアント, or by voice) and a **
   "scale_title": "fit",                   // shown before the scale above the table
   "scale": [ { "value": 1, "label": "too loose" }, { "value": 3, "label": "just right" }, { "value": 5, "label": "too tight" } ],
   "variant_label": "thread",              // optional: the toolbar's name for the variant selector (default バリアント)
+  "skip_label": "skip",                   // optional: the skip button's text in score tables; "skip": false hides the button
 
   "items": [
     {
@@ -188,6 +189,7 @@ Rules:
 - **Δ = measured − CAD**, in `unit`. For a hole, negative Δ means it printed smaller; for a boss, positive means fatter.
 - Items with `cad: {"*": v}` are measured once (`variant: "*"`), not per variant.
 - `measurements` is an append-only history; the latest per variant (by `date`, ties by array order) is the current value.
+- A score table's skip button (not worth trying) records `{"value": null, "skip": true}`; it is left out of summaries and has `skip` = 1 in the CSV. Saying 「スキップ」 does the same and moves to the next row.
 - Unknown extra fields are preserved on save (the app round-trips the whole object).
 - The server writes pretty-printed UTF-8 (`indent=2`, non-ASCII kept), atomically, after copying the previous file to `campaign.json.bak`.
 

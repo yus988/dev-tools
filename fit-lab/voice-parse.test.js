@@ -30,6 +30,8 @@ const cases = [
   ["12番V3", { type: "cursor", no: 12, variant: 3 }],
 
   // item number + value
+  ["スキップ", { type: "skip" }],
+  ["すきっぷ", { type: "skip" }],
   ["1番8.45", { type: "set", no: 1, value: 8.45 }],
   ["1番 8.45", { type: "set", no: 1, value: 8.45 }],
   ["3番 2.3", { type: "set", no: 3, value: 2.3 }],

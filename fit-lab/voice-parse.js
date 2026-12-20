@@ -76,7 +76,7 @@
    * Returns {type, ...} with type one of:
    *   set {no?, value}   value for item `no`, or for the cursor row when `no` is absent
    *   cursor {no}        move the cursor to item `no`
-   *   next | prev | undo | save | confirm
+   *   next | prev | undo | save | confirm | skip   (skip: score tables, "not worth trying")
    *   variant {variant}  1-based variant number, or "*" for 共通
    *   unknown
    * Every result carries `norm`, the normalised text, for logging.
@@ -89,6 +89,7 @@
     if (/^(はい|ok|okay|おっけー|おけー|おーけー|了解|りょうかい|確定|かくてい)$/.test(pre)) return out({ type: "confirm" });
     if (/(取り?消|とりけし|もどして|戻して|きゃんせる|やりなおし|やり直し)/.test(pre)) return out({ type: "undo" });
     if (/(保存|ほぞん|せーぶ)/.test(pre)) return out({ type: "save" });
+    if (/^(すきっぷ|すきぷ|skip)$/.test(pre)) return out({ type: "skip" });
     if (/^(次|つぎ|ねくすと)(へ|に)?$/.test(pre)) return out({ type: "next" });
     if (/^(前|まえ|もどる|戻る)(へ|に)?$/.test(pre)) return out({ type: "prev" });
     if (/^(共通|きょうつう|ぜんぶ|全部)$/.test(pre)) return out({ type: "variant", variant: "*" });

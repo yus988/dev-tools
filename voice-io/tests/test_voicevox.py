@@ -102,3 +102,18 @@ def test_chooser_falls_back_when_voicevox_is_missing(tmp_path, monkeypatch):
     monkeypatch.setattr("voiceio.tts.voicevox_engine_paths", lambda configured="": [tmp_path / "none.exe"])
     chooser.check(wait_s=0)
     assert chooser.name == "sapi" and "Windows の声" in chooser.notice
+
+
+def test_chooser_starts_engine_once_it_is_installed(tmp_path, monkeypatch):
+    exe = tmp_path / "vv-engine" / "run.exe"
+    started = []
+    chooser = VoiceChooser({"engine": "voicevox", "voicevox_url": "http://127.0.0.1:9"},
+                           popen=lambda *a, **k: started.append(a[0]))
+    monkeypatch.setattr("voiceio.tts.voicevox_engine_paths", lambda configured="": [exe])
+    chooser.check(wait_s=0)
+    assert started == []  # まだ入っていない
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    chooser.check(wait_s=0)
+    chooser.check(wait_s=0)
+    assert started == [[str(exe)]]  # 入れた後の最初の確かめで 1 回だけ起動する

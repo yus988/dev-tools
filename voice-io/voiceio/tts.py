@@ -211,8 +211,9 @@ class VoiceChooser:
         with self._lock:
             ok = vv.alive()
             if not ok and not self._tried_start:
-                self._tried_start = True
+                # 起動を試すのは、run.exe が見つかった最初の 1 回だけ（入れる前は 60 秒ごとに探し続ける）
                 if self._start_engine():
+                    self._tried_start = True
                     t0 = time.monotonic()
                     while time.monotonic() - t0 < wait_s and not ok:
                         time.sleep(1.0)

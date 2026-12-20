@@ -64,9 +64,14 @@ UI labels are Japanese; the data keeps English keys (`kind: "hole"` → 穴, `me
 
 ## Voice entry (hands-free)
 
-Press **音声入力** in the toolbar and read values aloud while measuring; no mouse or keyboard needed. It uses the browser's Web Speech API (`SpeechRecognition`, `ja-JP`, continuous) and works in **Chrome / Edge** on `localhost` or `https` (the microphone needs a secure context). Other browsers show a message instead.
+Press **音声入力** in the toolbar and read values aloud while measuring; no mouse or keyboard needed. There are two ways to turn speech into text (the toolbar's 認識 picker):
 
-> **Privacy:** Chrome and Edge send the microphone audio to the browser vendor's cloud speech service (Google / Microsoft) for recognition. Do not use voice entry for anything that must not leave the machine.
+- **声のエンジン（PC の中）** (default): [voice-io](../voice-io/README.en.md) does the microphone, transcription and read-aloud on this PC. It does not depend on the browser, so it works in any browser (Vivaldi too). The page loads `http://127.0.0.1:47840/client.js` and uses the engine when it connects. The microphone is chosen on the engine's status page (**変更** next to マイク: … in the toolbar, `http://127.0.0.1:47840/`). The page passes the words spoken on it (「1番 8.45」「V2」「取り消し」「次」, the item numbers, the column names) as the transcription prompt (200 characters max). Start the engine with voice-io's `scripts\install-task.cmd` (when it does not connect, a notice under the toolbar says so, with **つなぎ直す**).
+- **ブラウザ（Chrome・Edge）**: the fallback without the engine. The browser's Web Speech API (`SpeechRecognition`, `ja-JP`, continuous), in **Chrome / Edge** on `localhost` or `https` (the microphone needs a secure context). Other browsers show a message instead.
+
+The choice is kept in the browser (until chosen: the engine when it is connected).
+
+> **Privacy:** on the browser route, Chrome and Edge send the microphone audio to the browser vendor's cloud speech service (Google / Microsoft) for recognition. For anything that must not leave the machine, use the voice engine.
 
 Context: the **current variant** (toolbar バリアント, or by voice) and a **cursor row** (highlighted with a blue bar). Items whose CAD is shared (`"*"`) are always recorded as `*`.
 
@@ -76,20 +81,21 @@ Context: the **current variant** (toolbar バリアント, or by voice) and a **
 | 「8.45」「はちてんよんご」 | record the cursor row, then move the cursor to the next item |
 | 「5番」 | move the cursor to item 5 |
 | 「次」「前」 | move the cursor |
-| 「ブイ1」「V2」「バリアント3」「共通」 | switch the current variant |
+| 「ブイ1」「V2」「バリアント3」「共通」 | switch the current variant (the engine writes 「ブイ2」 as 「V2」; both are the same) |
 | 「はい」「OK」 | accept a value waiting for confirmation |
 | 「取り消し」「戻して」 | undo the last voice entry (or drop a pending confirmation) |
 | 「保存」 | save now |
 
 - Numbers may be digits (also full-width), kanji (八点四五) or kana (はってんよんご, じゅうに, れい / ゼロ); 点 / てん is the decimal point. Fillers (えーと, ミリ, は / の) are ignored.
 - **Safety:** a value is applied only when |value − CAD| ≤ max(1.0 mm, 15 % of CAD). Otherwise (or when the item has no CAD) the live bar shows 「確認: 1番 84.50 ?」; say 「はい」 to record it or say a new value to replace it.
-- Feedback: a fixed-height live bar shows what is being heard; the changed row flashes; the voice log (time, raw transcript, action) lists every entry with a 取消 button for per-entry undo; 読み上げ reads the recorded value back via `speechSynthesis` (off by default; recognition ignores the read-back).
+- Feedback: a fixed-height live bar shows what is being heard; the changed row flashes; the voice log (time, raw transcript, action) lists every entry with a 取消 button for per-entry undo; 読み上げ reads the recorded value back (off by default; on the engine route in the engine's voice, cutting off the previous read-back; on the browser route via `speechSynthesis`; either way the read-back is not taken as input).
 - While voice entry is on, changes are saved automatically ~2 s after the last edit. Voice entries are stored with `note: "音声入力"`.
+- "Browsers", "Restart policy" and "Microphone" below are about the browser route. On the engine route the level bar shows the engine's microphone level, the live bar says 聞き取り中 while the engine hears a voice, and the first line of the diagnostics shows the route, the engine's version and state and its microphone.
 - **Browsers:** recognition only works in **Google Chrome** (Google's service) and **Microsoft Edge** (Microsoft's service). Other Chromium browsers (Vivaldi, Brave, Opera, …) expose `webkitSpeechRecognition` but cannot reach a speech service: the microphone indicator turns on, yet no text ever arrives (sessions end at once, or fail with `network`). Firefox and Safari on desktop have no usable engine. Open fit-lab in Chrome or Edge for voice entry.
 - **音声の診断** (collapsible panel under the toolbar) logs every recognition event with a timestamp (start, audiostart, soundstart, speechstart, interim / final results, nomatch, error, end, restarts), shows the engine (`SpeechRecognition` / `webkitSpeechRecognition`), the detected browser, the input device and a live microphone level meter (`getUserMedia` + `AnalyserNode`; nothing is played back). Errors such as `network`, `not-allowed`, `service-not-allowed`, `language-not-supported`, `audio-capture` are explained in plain Japanese. **診断をコピー** copies the whole log for a bug report.
 - **Microphone:** pick the input device in the toolbar's マイク selector (remembered per browser; names appear once the site may use the mic). fit-lab opens that mic and hands its track to the recognizer (`SpeechRecognition.start(track)`, confirmed working in Chrome 159 and Edge 159, 2026-12). Older browsers that ignore the track listen to the OS / browser default mic, and the diagnostics say so.
 - **Input level:** next to the selector, a level bar and 音あり / 静か (the bar grows and turns green while you speak). If speech is not turning into text, check this first.
-- Opened in a browser other than Chrome / Edge, a notice under the toolbar says speech will not be recognised, with a button to copy the URL.
+- On the browser route in a browser other than Chrome / Edge, a notice under the toolbar says speech will not be recognised, with a button to copy the URL (not shown on the engine route).
 - Restart policy: after a normal session end the recogniser restarts after 300 ms; if sessions end within 2 s without hearing anything, restarts back off (1, 2, 4, 8 s) and voice entry stops after 5 in a row with an explanation. `not-allowed`, `service-not-allowed`, `language-not-supported`, `audio-capture` and a third `network` error stop it at once. `start()` is never called while a session is running.
 - The parser is `voice-parse.js` (no DOM). Unit tests: `node --test fit-lab/voice-parse.test.js`. The microphone path itself can only be tested by a person.
 
@@ -209,4 +215,4 @@ Safety:
 - Ask which data root to use (or read it from the project's notes); never write campaigns into this repo except the bundled `sample/`.
 - Start the server where the person can see it (a terminal tab) and open the URL in the default browser.
 - `PUT /api/campaigns/<id>` replaces the whole file: read it first, append measurements, write it back. The server keeps one `.bak`.
-- Voice entry sends microphone audio to the browser vendor's cloud (see Privacy above).
+- Voice entry on the browser route sends microphone audio to the browser vendor's cloud (see Privacy above). The engine route keeps it on the machine.

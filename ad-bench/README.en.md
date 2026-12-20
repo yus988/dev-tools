@@ -152,7 +152,7 @@ Voice marks and guided probing:
 |---|---|---|
 | `POST /api/mark` | `{"text": "当てた", "kind": "voice", "step": "vsys"}` (`step` optional) | the mark: id, time, text, kind, step, and per channel `now` / mean / min / max at that moment; also appended to `runs/marks.jsonl` |
 | `GET /api/marks?since=<id>` | | marks after `id` |
-| `GET /api/voice?since=<id>` | | the page's speech-recognition log (start, end, errors, each transcript and whether and why it was taken, the microphone in use and its level, read-aloud start and end), to find why speech is not taken without seeing the screen; the last 600 events, in memory |
+| `GET /api/voice?since=<id>` | | the page's speech-recognition log (start, end, errors, each transcript and whether and why it was taken, the microphone in use and its level, read-aloud start and end, the route that heard it `via`: `engine` = voice engine / `browser`), to find why speech is not taken without seeing the screen; the last 600 events, in memory |
 | `POST /api/say` | `{"text": "プローブを当ててください"}` | `{id, text, time}`; the page shows it as a banner and reads it aloud (読み上げ ON). `GET /api/frame` carries the latest as `say` |
 | `GET /api/procedures` | | `procedures/*.json`: name, title, board, steps, `problems` (validation errors in Japanese) |
 | `GET /api/procedures/<name>` | | the validated procedure with every probe resolved (`ref`, `pad`, `net`, `side`, `px`), the board `sides`, and `problems` |
@@ -168,6 +168,15 @@ the reading when the person says 「当てた」, judges it and moves on.
 
 - Open the **手順** tab (the side panel widens: board picture + current step),
   pick a procedure, press **開始**. Turn the mic on (🎤 音声).
+- **Speech recognition:** by default the voice engine ([voice-io](../voice-io/README.en.md):
+  transcription and read-aloud on this PC, works in any browser). The page loads
+  `http://127.0.0.1:47840/client.js`; when the engine runs, the picker in the header
+  shows 「声のエンジン（PC の中）」. The engine's microphone is chosen from 「マイク: …」
+  in the header (opens the engine's status page). The page passes this mode's words
+  (「当てた」「OK」「次」「記録」「やり直し」「戻る」「NG」…) as the transcription prompt.
+  Without the engine, pick 「ブラウザ（Chrome・Edge）」 (Web Speech: Chrome sends the
+  audio to Google, Edge to Microsoft; other browsers do not work). Start the engine
+  with voice-io's `scripts\install-task.cmd`. The chosen route is kept in the browser.
 - Words: 「当てた」「OK」「次」「はい」 = record / yes; 「NG」「だめ」「いいえ」 = no
   (only on yes/no steps); 「戻る」 = back one step (its result is discarded);
   「やり直し」 = measure the last recorded step again with the readings now and
@@ -179,7 +188,8 @@ the reading when the person says 「当てた」, judges it and moves on.
   probe (stays zoomed across steps; click again to go back). The picture
   switches to top / bottom by the step. Bottom = the board seen turned over.
 - 🔈 読み上げ reads each instruction and each agent prompt (`POST /api/say`) aloud
-  (ja-JP); OFF until pressed once, then kept in the browser. While it talks,
+  (ja-JP; the engine's voice on the engine route, `speechSynthesis` on the browser
+  route); OFF until pressed once, then kept in the browser. While it talks,
   recognised speech is ignored.
 - Marks posted by someone else (the agent: `POST /api/mark {"text": "当てた"}`)
   drive the running procedure too, unless they name another `step`.

@@ -42,7 +42,9 @@ const voice = {
   interim: "",
   status: "",
   saveTimer: null,
-  ignoreUntil: 0,      // ignore results while our own read-back is playing
+  ignoreUntil: 0,      // ignore results while our own read-back is playing (browser route)
+  route: null,         // route of the running session: "engine" | "browser"
+  hearing: false,      // the engine hears a voice (engine route)
 };
 
 /* ---------- helpers ---------- */
@@ -579,14 +581,16 @@ function viewItems() {
     <div class="toolbar">
       ${score ? "" : `<label title="↑↓・ホイールの刻み（Shift で 10 倍）">刻み <select id="step-sel">${["0.01", "0.05", "0.1"].map((s) => `<option${s === step ? " selected" : ""}>${s}</option>`).join("")}</select></label>`}
       ${score ? "" : `<label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>`}
-      <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力（Chrome / Edge）"></button>
+      <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力"></button>
       <button type="button" id="voice-help-btn" class="small help-btn" title="音声コマンドの一覧">?</button>
-      <label class="mic-pick" title="音声入力に使うマイク（ブラウザごとに覚える）">マイク <select id="mic-sel"><option value="">既定のマイク</option></select></label>
+      <label title="声を文字にする仕組み（ブラウザごとに覚える）。声のエンジンは PC の中で認識し、どのブラウザでも動く">認識 <select id="route-sel"><option value="engine">声のエンジン（PC の中）</option><option value="browser">ブラウザ（Chrome・Edge）</option></select></label>
+      <label class="mic-pick" id="mic-pick" title="音声入力に使うマイク（ブラウザごとに覚える）">マイク <select id="mic-sel"><option value="">既定のマイク</option></select></label>
+      <span class="engine-mic" id="engine-mic" title="声のエンジンが聞くマイク（変更はエンジンの状態のページで）" hidden></span>
       <span class="mic-level" id="mic-level" title="マイクの入力レベル（話すと伸びる）"><span class="mini-meter"><span class="meter-bar"></span></span><span id="mic-state">オフ</span></span>
       <label title="記録した値を読み上げる"><input type="checkbox" id="readback"${prefGet("readback", "") === "1" ? " checked" : ""}> 読み上げ</label>
       <div class="live" id="live"><span class="st" id="live-st"></span><span id="live-text"></span></div>
     </div>
-    ${BROWSER.ok ? "" : `<div class="browser-warn"><b>声で入れるときは、Chrome か Edge で開いてください。</b>このブラウザ（${esc(BROWSER.name)}）では、マイクのバーは動いても声が文字になりません。ボタンでの入力はこのままで使えます。<button type="button" class="small" id="copy-url">この URL をコピー</button></div>`}
+    <div class="browser-warn" id="voice-warn" hidden></div>
     <div class="voice-log" id="voice-log"${voice.on ? "" : " hidden"}></div>
     <details class="diag" id="diag"${prefGet("diag-open", "") === "1" ? " open" : ""}><summary>音声の診断</summary>
       <div class="diag-body">
@@ -608,8 +612,13 @@ function viewItems() {
     dlog("mic", `選択: ${e.target.selectedOptions[0]?.textContent || ""}`);
     if (voice.on) { stopVoice(); startVoice(); }
   };
+  $("#route-sel").onchange = (e) => {
+    prefSet("voice-route", e.target.value);
+    dlog("route", `選択: ${e.target.selectedOptions[0]?.textContent || ""}`);
+    if (e.target.value === "engine") loadEngine();
+    if (voice.on) { stopVoice(); startVoice(); } else renderVoiceUi();
+  };
   fillMicSelect();
-  if ($("#copy-url")) $("#copy-url").onclick = () => navigator.clipboard.writeText(location.href).then(() => toast("URL をコピーしました"), () => toast("コピーできませんでした", true));
   $("#voice-help-btn").onclick = (e) => openVoiceHelp(e.currentTarget);
   $("#diag").ontoggle = (e) => prefSet("diag-open", e.target.open ? "1" : null);
   $("#diag-copy").onclick = () => navigator.clipboard.writeText(diagText()).then(() => toast("診断をコピーしました"), () => toast("コピーできませんでした", true));
@@ -1065,7 +1074,7 @@ function openVoiceHelp(anchor) {
   popAnchor = anchor;
   p.innerHTML = `<h3>音声コマンド</h3>
     <table class="help-table"><tbody>${VOICE_HELP.map(([say, act]) => `<tr><td>${esc(say)}</td><td>${esc(act)}</td></tr>`).join("")}</tbody></table>
-    <p class="meta">数字は「8.45」「八点四五」「はってんよんご」のどれでも可。CAD から大きく外れた値（範囲を決めた項目は範囲の外の値）は「確認: …?」と出るので「はい」か言い直し。Chrome / Edge のみ（音声は各社のクラウドで認識）。</p>`;
+    <p class="meta">数字は「8.45」「八点四五」「はってんよんご」のどれでも可。CAD から大きく外れた値（範囲を決めた項目は範囲の外の値）は「確認: …?」と出るので「はい」か言い直し。声は、声のエンジン（voice-io。PC の中）で認識する。エンジンが無いときは、Chrome / Edge の認識（各社のクラウド）を使える。</p>`;
   p.hidden = false;
   p.style.width = "460px";
   const r = anchor.getBoundingClientRect();
@@ -1081,8 +1090,34 @@ function renderVoiceUi() {
   btn.textContent = voice.on ? "● 音声入力: オン" : "🎤 音声入力: オフ";
   btn.classList.toggle("on", voice.on);
   $("#voice-log").hidden = !voice.on;
+  renderRouteUi();
   renderLive();
   renderVoiceLog();
+}
+/** Route picker, the mic shown for the route, and the notices (browser that cannot recognise, engine not running). */
+function renderRouteUi() {
+  const sel = $("#route-sel");
+  if (!sel) return;
+  const r = voice.on ? voice.route : voiceRoute();
+  sel.value = r;
+  $("#mic-pick").hidden = r === "engine";
+  const em = $("#engine-mic");
+  em.hidden = r !== "engine";
+  em.innerHTML = engine.connected
+    ? `マイク: ${esc(engine.status?.input_device || "—")} <a href="${esc(engineBase())}/" target="_blank" rel="noopener">変更</a>`
+    : "";
+  const warn = $("#voice-warn");
+  const parts = [];
+  if (!engine.connected && (r === "engine" || !prefGet("voice-route", ""))) {
+    parts.push(`<b>声のエンジン（PC の中）につながっていません。</b>voice-io の <code>scripts\\install-task.cmd</code> をエクスプローラーからダブルクリックすると起動します（状態のページ: <a href="${esc(ENGINE_URL)}/" target="_blank" rel="noopener">${esc(ENGINE_URL)}/</a>）。<button type="button" class="small" id="engine-retry">つなぎ直す</button>`);
+  }
+  if (r === "browser" && !BROWSER.ok) {
+    parts.push(`<b>ブラウザの認識は Chrome か Edge だけで動きます。</b>このブラウザ（${esc(BROWSER.name)}）では、マイクのバーは動いても声が文字になりません。声のエンジンを使うか、Chrome・Edge で開いてください。ボタンでの入力はこのままで使えます。<button type="button" class="small" id="copy-url">この URL をコピー</button>`);
+  }
+  warn.innerHTML = parts.map((p) => `<div>${p}</div>`).join("");
+  warn.hidden = !parts.length;
+  if ($("#engine-retry")) $("#engine-retry").onclick = () => loadEngine(true);
+  if ($("#copy-url")) $("#copy-url").onclick = () => navigator.clipboard.writeText(location.href).then(() => toast("URL をコピーしました"), () => toast("コピーできませんでした", true));
 }
 function renderLive() {
   const live = $("#live");
@@ -1095,10 +1130,10 @@ function renderLive() {
     st = "停止中";
     text = voice.status || "「音声入力」を押すと、話した数値を記録します";
   } else {
-    st = voice.interim ? "聞き取り中" : "待機中";
+    st = voice.interim || voice.hearing ? "聞き取り中" : "待機中";
     const it = voice.cursor != null ? itemByNo(voice.cursor) : null;
     const col = voice.variant && voice.variant !== ALL ? ` · ${voice.variant}` : "";
-    text = voice.interim ? `「${voice.interim}」` : voice.status || (it ? `次: ${it.no}番 ${it.name}${col}` : "");
+    text = voice.interim ? `「${voice.interim}」` : voice.status || (voice.route === "engine" ? engineNote() : "") || (it ? `次: ${it.no}番 ${it.name}${col}` : "");
   }
   live.classList.toggle("pending", !!voice.pending);
   $("#live-st").textContent = st;
@@ -1122,7 +1157,13 @@ function vlog(raw, action, undo = null) {
   renderVoiceLog();
 }
 function speak(text) {
-  if (prefGet("readback", "") !== "1" || !window.speechSynthesis) return;
+  if (prefGet("readback", "") !== "1") return;
+  // engine route: the engine reads aloud and drops the mic audio while it does (see onSpeak for the rest)
+  if (engine.connected && (voice.on ? voice.route : voiceRoute()) === "engine") {
+    engine.vio.speak(text, { interrupt: true }).catch((err) => dlog("speak 失敗", err.message));
+    return;
+  }
+  if (!window.speechSynthesis) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "ja-JP";
   voice.ignoreUntil = Date.now() + 15000;
@@ -1164,6 +1205,110 @@ function voiceKey(it) {
   if (itemKeys(state.campaign, it)[0] === ALL) return { key: ALL };
   if (voice.variant === ALL) return { err: `${it.no}番はバリアントごとの項目です。「ブイ1」などでバリアントを選んでください` };
   return { key: voice.variant };
+}
+
+/* ---------- voice engine (voice-io: recognition and read-aloud on this PC, any browser) ---------- */
+// index.html loads http://127.0.0.1:47840/client.js; when the engine is not running, window.VoiceIO is
+// missing and only the browser route (Web Speech, Chrome / Edge) is left.
+const ENGINE_URL = "http://127.0.0.1:47840";
+const engineBase = () => window.VoiceIO?.base || ENGINE_URL;
+const engine = {
+  vio: null,           // VoiceIO.connect() handle
+  connected: false,
+  status: null,        // the engine's status (input_device, state, title, …)
+  speaking: new Set(), // read-aloud ids between speak_start and spoken: utterances then are ignored
+  loading: false,
+};
+// Words this page understands, given to the engine as the transcription prompt (200 characters max).
+// The base was checked against the real model: 「ブイ2」→「V2」, 「ブイいち 7」→「V1 7」, 「取り消し」.
+const PROMPT_BASE = "1番 8.45。2番 12.3。V2。V3 0.5。取り消し。次。";
+const PROMPT_MAX = 200;
+
+/** Route the next session uses: the saved choice, else the engine when it is connected. */
+function voiceRoute() {
+  const p = prefGet("voice-route", "");
+  if (p === "engine" || p === "browser") return p;
+  return engine.connected ? "engine" : "browser";
+}
+function voicePrompt(c) {
+  const extra = ["前。", "はい。", "保存。", "共通。"];
+  for (const v of variantIds(c)) if (v !== ALL && !/^V[1-3]$/i.test(v)) extra.push(`${v}。`);
+  for (const it of c.items || []) if (isNum(it.no) && it.no > 2) extra.push(`${it.no}番。`);
+  let p = PROMPT_BASE;
+  for (const w of extra) { if ((p + w).length > PROMPT_MAX) break; p += w; }
+  return p;
+}
+function engineNote() {
+  if (!engine.connected) return "声のエンジンとの接続が切れました（つなぎ直し中）";
+  const s = engine.status || {};
+  if (s.state === "starting") return "声のエンジンを準備中（起動の最初だけ十数秒）";
+  if (s.state === "error") return `声のエンジンのエラー: ${s.error || ""}`;
+  return "";
+}
+function connectEngine() {
+  if (engine.vio || !window.VoiceIO) return;
+  engine.vio = VoiceIO.connect({
+    client: "fit-lab",
+    level: true,
+    onConnection(ok) {
+      engine.connected = ok;
+      if (!ok) { engine.speaking.clear(); voice.hearing = false; }
+      dlog("engine", ok ? `接続（${VoiceIO.base}）` : "切断");
+      renderVoiceUi();
+    },
+    onStatus(s) { engine.status = s; renderRouteUi(); renderLive(); renderDiag(); },
+    onUtterance(u) {
+      dlog("utterance", `${u.text}${u.cut ? "（長さの上限で切った）" : ""}`);
+      if (!voice.on || voice.route !== "engine") return;
+      if (engine.speaking.size) { dlog("ignore", "読み上げ中"); return; }
+      voice.hearing = false;
+      handleTranscripts([u.text]);
+    },
+    onSpeech(on) {
+      if (!voice.on || voice.route !== "engine") return;
+      voice.hearing = on;
+      renderLive();
+    },
+    onSpeak(ev) {
+      if (ev.type === "start") engine.speaking.add(ev.id); else engine.speaking.delete(ev.id);
+    },
+    onLevel(db) { if (voice.on && voice.route === "engine") showLevel(db); },
+    onError(msg) { dlog("engine error", msg); },
+  });
+}
+/** Connect to the engine, loading its client first when the page was opened before the engine ran. */
+function loadEngine(retry = false) {
+  if (window.VoiceIO) { connectEngine(); return; }
+  if (engine.loading) return;
+  engine.loading = true;
+  const s = document.createElement("script");
+  s.src = ENGINE_URL + "/client.js";
+  s.onload = () => { engine.loading = false; connectEngine(); renderVoiceUi(); };
+  s.onerror = () => {
+    engine.loading = false; s.remove();
+    if (retry) toast("声のエンジンにつながりません（起動しているか確かめてください）", true);
+  };
+  document.head.appendChild(s);
+}
+function startEngineVoice() {
+  if (!engine.connected) {
+    voice.status = "声のエンジンにつながっていません。起動するか、認識を「ブラウザ」にしてください";
+    toast(voice.status, true);
+    loadEngine();
+    renderVoiceUi();
+    return;
+  }
+  Object.assign(diag, { explain: "", maxDb: -Infinity });
+  const prompt = voicePrompt(state.campaign);
+  voice.on = true;
+  voice.route = "engine";
+  voice.status = "";
+  voice.hearing = false;
+  engine.vio.listen(true, { prompt });
+  dlog("voice", `オン（声のエンジン、前置き ${prompt.length} 字）`);
+  if (voice.cursor == null || !itemByNo(voice.cursor)) voice.cursor = state.selNo ?? (state.campaign.items || [])[0]?.no ?? null;
+  renderVoiceUi();
+  if (voice.cursor != null) setCursor(voice.cursor);
 }
 
 /* ---------- voice diagnostics: event log, restart policy, mic level, browser/engine ---------- */
@@ -1227,8 +1372,10 @@ function setExplain(text) {
 function renderDiag() {
   const info = $("#diag-info");
   if (!info) return;
+  const es = engine.status || {};
   info.innerHTML = `
-    <div><b>エンジン</b> ${esc(engineName())} · <b>ブラウザ</b> ${esc(BROWSER.name)}${BROWSER.brands.length ? `（${esc(BROWSER.brands.join(", "))}）` : ""} · <b>安全な接続</b> ${window.isSecureContext ? "はい" : "いいえ"}</div>
+    <div><b>認識の経路</b> ${(voice.on ? voice.route : voiceRoute()) === "engine" ? "声のエンジン（PC の中）" : "ブラウザ（Web Speech）"} · <b>声のエンジン</b> ${engine.connected ? `${esc(es.title || "")}（${esc(es.state || "")}） · <b>エンジンのマイク</b> ${esc(es.input_device || "—")}` : "つながっていません"}</div>
+    <div><b>ブラウザの認識</b> ${esc(engineName())} · <b>ブラウザ</b> ${esc(BROWSER.name)}${BROWSER.brands.length ? `（${esc(BROWSER.brands.join(", "))}）` : ""} · <b>安全な接続</b> ${window.isSecureContext ? "はい" : "いいえ"}</div>
     <div><b>入力デバイス</b> ${esc(diag.device || "（音声入力をオンにすると表示）")} · <b>再起動</b> ${diag.restarts} 回 · <b>最大レベル</b> ${Number.isFinite(diag.maxDb) ? diag.maxDb.toFixed(0) + " dBFS" : "—"}</div>
     <div><b>認識が聞くマイク</b> ${esc(diag.recMic || "（音声入力をオンにすると表示）")}</div>
     <div class="meta">マイクはツールバーの「マイク」で選べます。選んだマイクを認識に渡せないブラウザでは、認識はブラウザ・OS の既定のマイクで聞きます（変更は Windows の設定 > システム > サウンド > 入力、または Chrome / Edge の設定 > プライバシーとセキュリティ > サイトの設定 > マイク）。</div>
@@ -1296,25 +1443,28 @@ function startMeter(stream) {
   const buf = new Float32Array(an.fftSize);
   const m = { ctx, raf: 0 };
   diag.meter = m;
-  let lastLog = 0, loudUntil = 0;
   const tick = () => {
     an.getFloatTimeDomainData(buf);
     let sum = 0;
     for (const v of buf) sum += v * v;
-    const db = 20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-9);
-    if (db > diag.maxDb) diag.maxDb = db;
-    const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-    document.querySelectorAll(".meter-bar").forEach((b) => (b.style.width = pct + "%"));
-    const lbl = $("#meter-db"); if (lbl) lbl.textContent = `${db.toFixed(0)} dBFS`;
-    const now = performance.now();
-    if (db > -45) loudUntil = now + 400;   // hold briefly so the label does not flicker between syllables
-    const loud = now < loudUntil;
-    const lv = $("#mic-level"); if (lv) lv.classList.toggle("loud", loud);
-    const st = $("#mic-state"); if (st) st.textContent = loud ? "音あり" : "静か";
-    if (now - lastLog > 1000) { lastLog = now; renderDiag(); }
+    showLevel(20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-9));
     m.raf = requestAnimationFrame(tick);
   };
   tick();
+}
+/** Show an input level in dBFS (the browser's analyser, or the engine's `level` events). */
+const levelUi = { loudUntil: 0, lastDiag: 0 };
+function showLevel(db) {
+  if (db > diag.maxDb) diag.maxDb = db;
+  const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+  document.querySelectorAll(".meter-bar").forEach((b) => (b.style.width = pct + "%"));
+  const lbl = $("#meter-db"); if (lbl) lbl.textContent = `${db.toFixed(0)} dBFS`;
+  const now = performance.now();
+  if (db > -45) levelUi.loudUntil = now + 400;   // hold briefly so the label does not flicker between syllables
+  const loud = now < levelUi.loudUntil;
+  const lv = $("#mic-level"); if (lv) lv.classList.toggle("loud", loud);
+  const st = $("#mic-state"); if (st) st.textContent = loud ? "音あり" : "静か";
+  if (now - levelUi.lastDiag > 1000) { levelUi.lastDiag = now; renderDiag(); }
 }
 function stopMeter() {
   const m = diag.meter;
@@ -1327,6 +1477,7 @@ function stopMeter() {
 }
 
 async function startVoice() {
+  if (voiceRoute() === "engine") { startEngineVoice(); return; }
   const SpeechRec = speechRecCtor();
   if (!SpeechRec) {
     voice.status = "このブラウザは音声認識に対応していません（Chrome / Edge を使ってください）";
@@ -1343,6 +1494,7 @@ async function startVoice() {
   if (!BROWSER.ok) setExplain(`このブラウザ（${BROWSER.name}）では音声認識が動かない可能性が高いです。Web Speech の認識は Chrome（Google）と Edge（Microsoft）のクラウドサービスで動き、Vivaldi・Brave・Opera などは使えません。Chrome か Edge で開いてください。`);
 
   voice.on = true;
+  voice.route = "browser";
   voice.status = "マイクを準備中…";
   const token = {};
   voice.token = token;
@@ -1458,7 +1610,8 @@ async function startVoice() {
 function stopVoice() {
   const rec = voice.rec;
   const wasOn = voice.on;
-  voice.on = false; voice.rec = null; voice.interim = ""; voice.pending = null; voice.token = null;
+  if (voice.route === "engine" && engine.vio) engine.vio.listen(false);
+  voice.on = false; voice.rec = null; voice.interim = ""; voice.pending = null; voice.token = null; voice.route = null; voice.hearing = false;
   if (rec) { try { rec.abort(); } catch { /* ignore */ } }
   stopMeter();
   if (voice.stream) { voice.stream.getTracks().forEach((t) => t.stop()); voice.stream = null; }
@@ -1641,6 +1794,7 @@ function renderCross() {
     const r = await fetch("/api/campaigns", { cache: "no-store" });
     if (r.ok && (r.headers.get("Content-Type") || "").includes("json")) { state.serverOk = true; state.backend = serverBackend; }
   } catch { /* static hosting: no server */ }
+  connectEngine();
   renderModeTag();
   route();
 })();

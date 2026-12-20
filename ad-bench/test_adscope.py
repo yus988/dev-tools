@@ -79,6 +79,14 @@ class GuardTest(unittest.TestCase):
                          403)
         self.assertEqual(self.req('/api/say', form, {'Content-Type': 'text/plain'})[0], 415)
 
+    def test_voice_log_keeps_route(self):
+        """The page's voice log keeps which route heard the text (voice engine or browser)."""
+        vid = self.req('/api/voice', {'event': 'result', 'text': '当てた', 'why': 'mark', 'via': 'engine', 'x': 1})[1]['id']
+        got = [v for v in self.req('/api/voice?since=%d' % (vid - 1))[1]['voice'] if v['id'] == vid]
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]['via'], got[0]['text'], got[0]['why']), ('engine', '当てた', 'mark'))
+        self.assertNotIn('x', got[0])
+
     def test_reads(self):
         port = self.port
         self.assertEqual(self.req('/api/status', headers={'Origin': None})[1], {'stub': True})   # curl may read

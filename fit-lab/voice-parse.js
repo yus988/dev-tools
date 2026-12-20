@@ -5,7 +5,11 @@
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
 
-  /** Full-width ASCII → half-width, katakana → hiragana, lower case, drop spaces and punctuation. */
+  /**
+   * Full-width ASCII → half-width, katakana → hiragana, lower case, drop spaces and punctuation.
+   * The voice engine's transcripts (「V2」「1番 8.45。」: Latin V, full stop at the end) come out the
+   * same as the browser's (「ブイ2」「1番8.45」), so both go through the same rules below.
+   */
   function basicNormalize(text) {
     return String(text || "")
       .replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))

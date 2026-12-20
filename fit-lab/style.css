@@ -243,6 +243,9 @@ table.kv th { width: 7em; }
 .mic-pick select { max-width: 22em; }
 .browser-warn { flex: none; padding: 5px 14px; border-bottom: 1px solid var(--line); background: var(--prov-bg); color: var(--prov-text); font-size: 13px; }
 .browser-warn button { margin-left: 8px; }
+.browser-warn a { color: inherit; }
+.engine-mic { display: inline-block; max-width: 24em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.engine-mic[hidden], .toolbar label[hidden] { display: none; }
 .mic-level { display: inline-flex; gap: 6px; align-items: center; }
 #mic-state { display: inline-block; width: 3.5em; color: var(--muted); }
 .mic-level.loud .meter-bar { background: #2ea043; }

@@ -659,7 +659,7 @@ VOICE_KEEP = 600
 
 def add_voice(body):
     ev = {k: (str(v)[:200] if isinstance(v, str) else v) for k, v in body.items()
-          if k in ('event', 'text', 'error', 'why', 'conf', 'mic', 'peak', 'paused', 'tts', 'step')}
+          if k in ('event', 'text', 'error', 'why', 'conf', 'mic', 'peak', 'paused', 'tts', 'step', 'via')}
     if not ev.get('event'):
         raise ValueError('need event')
     with VOICE_LOCK:

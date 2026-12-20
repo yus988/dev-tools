@@ -20,6 +20,9 @@ header h1 { font-size: 15px; margin: 0; font-weight: 600; }
 #bMic.on { background: #2e6b3a; color: #fff; }
 #lvl { width: 60px; height: 10px; background: #0d1013; border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
 #lvl i { display: block; height: 100%; width: 0; background: var(--ok); }
+#route { width: 170px; flex: none; }
+#engineInfo { width: 190px; flex: none; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#engineInfo.warn { color: var(--warn); }
 #heard { width: 220px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #markInfo { width: 300px; color: var(--ok); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 10px; padding: 10px 12px; }
@@ -91,6 +94,8 @@ main.proc #pSet { display: none; } main.proc #pProc { display: flex; }
 </style>
 </head>
 <body>
+<!-- the voice engine (voice-io) on this PC; when it is not running, window.VoiceIO is missing and the page still works -->
+<script src="http://127.0.0.1:47840/client.js"></script>
 <div id="sayBar"></div>
 <header>
   <h1>AD Scope</h1>
@@ -99,6 +104,8 @@ main.proc #pSet { display: none; } main.proc #pProc { display: flex; }
   <span id="dev">接続確認中…</span>
   <button id="bMic" title="「当てた」「OK」「次」「記録」などと話すと、その時点の値を記録してエージェントに知らせる">🎤 音声 OFF</button>
   <span id="lvl" title="マイクの入力レベル（音声 ON の間）"><i></i></span>
+  <select id="route" title="声を文字にする仕組み（覚えておく）。声のエンジンは PC の中で認識し、どのブラウザでも動く"><option value="engine">声のエンジン（PC の中）</option><option value="browser">ブラウザ（Chrome・Edge）</option></select>
+  <a id="engineInfo" target="_blank" rel="noopener"></a>
   <button id="bTts" title="手順の指示とエージェントの呼びかけ（プローブを当ててください／計測中／計測終わり）を声で読み上げる。ON/OFF は覚えておく">🔈 読み上げ OFF</button>
   <span id="markInfo"></span>
   <span id="heard"></span>
@@ -417,18 +424,86 @@ async function devInfo() {
   setTimeout(devInfo, 2000);
 }
 // ---- voice marks: say "当てた" / "OK" / "次" / "記録" while both hands hold the probes.
-// Chrome / Edge Web Speech API (the browser sends the audio to its speech service).
-const MIC_KEY = 'adscope.mic';
+// Two routes: the voice engine (voice-io, recognition and read-aloud on this PC, any browser) and,
+// when the engine is not running, the Chrome / Edge Web Speech API (the browser sends the audio to its speech service).
+const MIC_KEY = 'adscope.mic', ROUTE_KEY = 'adscope.route';
 const MARK_WORDS = /当て|あて|アテ|宛て|当た|OK|オッケー|おっけー|オーケー|出ました|でました|次|つぎ|記録|きろく|はい|お願い/i;
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, micOn = false, markTimer = null, recPaused = false, recActive = false;
+let micRoute = null;                 // route of the running mic: 'engine' | 'browser'
+// Voice engine (voice-io). index.html loads its client.js; without the engine window.VoiceIO is missing.
+const ENGINE_URL = 'http://127.0.0.1:47840';
+// The words of this page, given to the engine as the transcription prompt (200 characters max).
+const ENGINE_PROMPT = '当てた。OK。次。記録。はい。やり直し。戻る。NG。だめ。最初から。';
+const engine = { vio: null, connected: false, status: null, speaking: new Set(), mine: new Set(), peak: 0, timer: 0 };
 // Tell the server what the recogniser does (GET /api/voice), so the agent can
 // see why a spoken command was not taken without looking at this screen.
 function vlog(event, extra) {
   let st = {};
-  try { st = { paused: recPaused, tts: Date.now() < ttsBusyUntil, step: P.cur }; } catch (e) { /* still loading */ }
+  try {
+    const via = micRoute || voiceRoute();
+    st = { paused: recPaused, tts: via === 'engine' ? engine.speaking.size > 0 : Date.now() < ttsBusyUntil, step: P.cur, via };
+  } catch (e) { /* still loading */ }
   fetch('/api/voice', { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ event, ...st, ...extra }) }).catch(() => { /* server gone: tick reports it */ });
+}
+// The saved route, else the engine when it is connected.
+function voiceRoute() {
+  let r = ''; try { r = localStorage.getItem(ROUTE_KEY) || ''; } catch (e) { /* storage blocked */ }
+  return r === 'engine' || r === 'browser' ? r : engine.connected ? 'engine' : 'browser';
+}
+function showRoute() {
+  const r = micOn ? micRoute : voiceRoute(), a = $('engineInfo'), s = engine.status || {};
+  $('route').value = r;
+  a.href = (window.VoiceIO ? VoiceIO.base : ENGINE_URL) + '/';
+  a.classList.toggle('warn', !engine.connected);
+  if (engine.connected) {
+    a.textContent = s.state === 'starting' ? '声のエンジン準備中…' : 'マイク: ' + (s.input_device || '—');
+    a.title = '声のエンジンが聞くマイク。押すとエンジンの状態のページ（マイクの選択）が開く';
+  } else {
+    a.textContent = r === 'engine' ? '声のエンジン未接続' : '';
+    a.title = '声のエンジン（PC の中）につながっていません。voice-io の scripts\\install-task.cmd をエクスプローラーからダブルクリックすると起動します。起動したらページを読み込み直してください';
+  }
+  $('bMic').disabled = r === 'browser' && !SR;
+  $('bMic').title = r === 'browser' && !SR ? 'このブラウザは音声認識に対応していません（声のエンジンを使うか、Chrome か Edge で開いてください）'
+    : '「当てた」「OK」「次」「記録」などと話すと、その時点の値を記録してエージェントに知らせる';
+}
+function engineLevel(db) {   // the engine's level (dBFS) on the same scale as the browser meter (peak of 0..128)
+  const peak = 128 * Math.pow(10, db / 20);
+  engine.peak = Math.max(engine.peak, peak);
+  $('lvl').firstElementChild.style.width = Math.min(100, peak / 64 * 100) + '%';
+}
+let restoreMic = null;       // turn the mic back on once the route is known (the engine answers a moment after load)
+function connectEngine() {
+  if (!window.VoiceIO) return;
+  engine.vio = VoiceIO.connect({
+    client: 'adscope', level: true,
+    onConnection(ok) {
+      engine.connected = ok;
+      if (!ok) engine.speaking.clear();
+      showRoute();
+      if (ok && restoreMic) restoreMic();
+    },
+    onStatus(s) { engine.status = s; showRoute(); },
+    onUtterance(u) {
+      if (!micOn || micRoute !== 'engine') return;
+      const text = (u.text || '').trim();
+      if (!text) return;
+      if (engine.speaking.size) { $('heard').textContent = '（読み上げ中は無視）' + text; vlog('result', { text, why: 'tts' }); return; }
+      vlog('result', { text, why: takeVoice(text) });
+    },
+    onSpeech(on) {
+      if (!micOn || micRoute !== 'engine') return;
+      if (on) { $('heard').textContent = '聞き取り中…'; vlog('speech'); }
+    },
+    onSpeak(ev) {
+      if (ev.type === 'start') { engine.speaking.add(ev.id); return; }
+      engine.speaking.delete(ev.id);
+      if (engine.mine.delete(ev.id)) vlog('tts-end', { why: ev.interrupted ? 'interrupted' : 'end' });
+    },
+    onLevel(db) { if (micOn && micRoute === 'engine') engineLevel(db); },
+    onError(msg) { vlog('error', { error: 'engine: ' + msg }); },
+  });
 }
 // Mic level meter: shows whether the browser actually gets audio from the mic.
 let meter = null;
@@ -460,12 +535,30 @@ function stopMeter() {
   $('lvl').firstElementChild.style.width = '0';
 }
 function setMic(on) {
+  if (on) {
+    const r = voiceRoute();
+    if (r === 'engine' && !engine.connected) { $('heard').textContent = '声のエンジンにつながっていません（voice-io の scripts\\install-task.cmd で起動）'; return; }
+    if (r === 'browser' && !rec) { $('heard').textContent = 'このブラウザは音声認識に対応していません'; return; }
+    micRoute = r;
+  }
+  const was = micRoute;
   micOn = on;
-  on ? startMeter() : stopMeter();
   $('bMic').textContent = on ? '🎤 音声 ON' : '🎤 音声 OFF';
   $('bMic').classList.toggle('on', on);
   try { localStorage.setItem(MIC_KEY, on ? '1' : '0'); } catch (e) { /* storage blocked */ }
-  if (on) { try { rec.start(); } catch (e) { /* already started */ } } else if (rec) rec.stop();
+  if (was === 'engine') {
+    engine.vio.listen(on, { prompt: ENGINE_PROMPT });
+    clearInterval(engine.timer); engine.peak = 0;
+    if (on) {
+      vlog('mic', { mic: 'voice-io: ' + ((engine.status || {}).input_device || '?') });
+      engine.timer = setInterval(() => { vlog('level', { peak: Math.round(engine.peak) }); engine.peak = 0; }, 5000);
+    } else $('lvl').firstElementChild.style.width = '0';
+  } else {
+    on ? startMeter() : stopMeter();
+    if (on) { try { rec.start(); } catch (e) { /* already started */ } } else if (rec) rec.stop();
+  }
+  if (!on) micRoute = null;
+  showRoute();
 }
 function showMark(t) {
   $('markInfo').textContent = t;
@@ -491,9 +584,8 @@ function takeVoice(text) {
   $('heard').textContent = '聞き取り（合う言葉なし）: ' + text;
   return 'no word';
 }
-if (!SR) {
-  $('bMic').disabled = true; $('bMic').title = 'このブラウザは音声認識に対応していません（Chrome か Edge で開いてください）';
-} else {
+const browserMic = () => micOn && micRoute === 'browser';
+if (SR) {
   // Interim results only show on screen that the browser hears something; commands come from final results.
   rec = new SR(); rec.lang = 'ja-JP'; rec.continuous = true; rec.interimResults = true;
   rec.onresult = e => {
@@ -520,16 +612,29 @@ if (!SR) {
   };
   rec.onend = () => {
     recActive = false; vlog('end');
-    if (micOn && !recPaused) setTimeout(() => { try { rec.start(); } catch (e) { /* restarting */ } }, 200);
+    if (browserMic() && !recPaused) setTimeout(() => { if (browserMic()) { try { rec.start(); } catch (e) { /* restarting */ } } }, 200);
   };
   // A restart that throws leaves the recogniser stopped with no further event:
   // start it again whenever it should be listening but is not.
   setInterval(() => {
-    if (micOn && !recPaused && !recActive) { vlog('restart'); try { rec.start(); } catch (e) { /* starting */ } }
+    if (browserMic() && !recPaused && !recActive) { vlog('restart'); try { rec.start(); } catch (e) { /* starting */ } }
   }, 5000);
-  $('bMic').onclick = () => setMic(!micOn);
+}
+$('bMic').onclick = () => setMic(!micOn);
+$('route').onchange = e => {
+  try { localStorage.setItem(ROUTE_KEY, e.target.value); } catch (err) { /* storage blocked */ }
+  if (micOn) { setMic(false); setMic(true); } else showRoute();
+};
+connectEngine();
+showRoute();
+{
+  // Turn the mic back on if it was on: with the engine, once it has answered (or after 2 s without it).
   let wasOn = false; try { wasOn = localStorage.getItem(MIC_KEY) === '1'; } catch (e) { wasOn = false; }
-  if (wasOn) setMic(true);
+  if (wasOn) {
+    let timer = 0;
+    restoreMic = () => { restoreMic = null; clearTimeout(timer); if (!micOn) setMic(true); };
+    if (window.VoiceIO) timer = setTimeout(() => restoreMic && restoreMic(), 2000); else restoreMic();
+  }
 }
 
 // ---- guided probing (手順): procedures/<name>.json walked step by step by voice or buttons.
@@ -568,11 +673,21 @@ function ttsResume(my, why) {
   setTimeout(() => {
     if (my !== ttsSeq) return;                    // a newer read-aloud started meanwhile
     recPaused = false; ttsBusyUntil = Date.now() + 300;
-    if (rec && micOn) { try { rec.start(); } catch (e) { /* already started */ } }
+    if (rec && browserMic()) { try { rec.start(); } catch (e) { /* already started */ } }
   }, 800);
 }
+// With the voice engine, the engine reads aloud: it drops the mic audio while it speaks, and the
+// page ignores what arrives between speak_start and spoken (engine.speaking).
+const engineTts = () => engine.connected && (micOn ? micRoute : voiceRoute()) === 'engine';
 function speak(text) {
-  if (!ttsOn || !window.speechSynthesis || !text) return;
+  if (!ttsOn || !text) return;
+  if (engineTts()) {
+    ++ttsSeq;
+    vlog('tts-start', { text });
+    engine.vio.speak(text, { interrupt: true }).then(id => engine.mine.add(id), e => vlog('error', { error: 'engine speak: ' + e.message }));
+    return;
+  }
+  if (!window.speechSynthesis) return;
   const my = ++ttsSeq;
   // cancel() fires onerror ('interrupted') on the utterance it stops; that one
   // no longer has the current ttsSeq, so it does not resume listening while
@@ -584,7 +699,7 @@ function speak(text) {
   // command words (「当てた」), and the recogniser's final result for it can
   // arrive after the speech ends. abort() drops anything still pending.
   ttsBusyUntil = Date.now() + 60000;
-  if (rec && micOn) { recPaused = true; try { rec.abort(); } catch (e) { /* not running */ } }
+  if (rec && browserMic()) { recPaused = true; try { rec.abort(); } catch (e) { /* not running */ } }
   u.onend = () => ttsResume(my, 'end');
   u.onerror = e => ttsResume(my, 'error ' + e.error);
   // Chrome sometimes never fires onend (long text, some voices): never stay deaf longer than the text can take.
@@ -599,9 +714,10 @@ function showTts() {
 }
 $('bTts').onclick = () => {
   ttsOn = !ttsOn;
+  if (!ttsOn && engine.mine.size && engine.vio) engine.vio.stopSpeaking().catch(() => { /* engine gone */ });
   if (!ttsOn && window.speechSynthesis) {
     ttsSeq++; clearTimeout(ttsTimer); speechSynthesis.cancel(); ttsBusyUntil = 0;
-    if (recPaused) { recPaused = false; if (rec && micOn) { try { rec.start(); } catch (e) { /* already started */ } } }
+    if (recPaused) { recPaused = false; if (rec && browserMic()) { try { rec.start(); } catch (e) { /* already started */ } } }
   }
   try { localStorage.setItem('adscope.tts', ttsOn ? '1' : '0'); } catch (e) { /* storage blocked */ }
   showTts();
@@ -614,7 +730,7 @@ function showSay(text) {
   if (/終わ|終了|完了/.test(text)) sayTimer = setTimeout(() => { el.style.display = 'none'; }, 5000);
   speak(text);
 }
-if (!window.speechSynthesis) { $('bTts').disabled = true; $('bTts').title = 'このブラウザは読み上げに対応していません'; }
+if (!window.speechSynthesis && !window.VoiceIO) { $('bTts').disabled = true; $('bTts').title = 'このブラウザは読み上げに対応していません'; }
 
 function fmtLimits(s) {
   return Object.entries(s.expect || {}).map(([k, r]) => `${k.toUpperCase()} 期待 ` +

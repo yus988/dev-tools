@@ -66,6 +66,7 @@ UI labels are Japanese; the data keeps English keys (`kind: "hole"` → 穴, `me
 
 Press **音声入力** in the toolbar and read values aloud while measuring; no mouse or keyboard needed. There are two ways to turn speech into text (the toolbar's 認識 picker):
 
+- **更新** (top bar): load the page again so edited code takes effect (unsaved values are saved first). The button changes colour when the server's commit differs from the one the page was opened with.
 - **進む向き** (toolbar): where the cursor goes after a value. **下（番号）** = the next item, same column; **右** = the next column of the same item, then the first column of the next item. 「次」 / 「前」 follow it too. Remembered per browser (app).
 - **声のエンジン（PC の中）** (default): [voice-io](../voice-io/README.en.md) does the microphone, transcription and read-aloud on this PC. It does not depend on the browser, so it works in any browser (Vivaldi too). The page loads `http://127.0.0.1:47840/client.js` and uses the engine when it connects. The microphone is chosen on the engine's status page (**変更** next to マイク: … in the toolbar, `http://127.0.0.1:47840/`). The page passes the words spoken on it (「1番 8.45」「V2」「8番 V1」「取り消し」「次」, and column names not of the form 「V1」) as the transcription prompt (200 characters max). It does not list the item numbers: on short sounds the transcriber wrote such a list back. Start the engine with voice-io's `scripts\install-task.cmd` (when it does not connect, a notice under the toolbar says so, with **つなぎ直す**).
 - **ブラウザ（Chrome・Edge）**: the fallback without the engine. The browser's Web Speech API (`SpeechRecognition`, `ja-JP`, continuous), in **Chrome / Edge** on `localhost` or `https` (the microphone needs a secure context). Other browsers show a message instead.
@@ -81,6 +82,9 @@ Context: the **current variant** (toolbar バリアント, or by voice) and a **
 | 「1番 8.45」「いちばん はってんよんご」「3番 2.3」 | record item 1 (3) for the current variant; the cursor moves to the next item |
 | 「8.45」「はちてんよんご」 | record the cursor row, then move the cursor to the next item |
 | 「8番 ブイ1」 | move to item 8 and column V1 at once |
+| 「8行1列」「8の1」「8かける1」 | pick a cell by row (item number) and column (1, 2, … from the left) |
+| 「8行1列 3」「8行2列 5.5」「8行1列 3番」 | record that cell, then move in the 進む向き direction |
+| 「上」「下」「右」「左」 | move the cursor one cell |
 | 「5番」 | move the cursor to item 5 |
 | 「次」「前」 | move the cursor |
 | 「ブイ1」「V2」「バリアント3」「共通」 | switch the current variant (the engine writes 「ブイ2」 as 「V2」; both are the same) |

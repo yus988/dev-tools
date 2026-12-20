@@ -61,6 +61,7 @@
     });
   }
 
+  const MOVE_DIRS = { 上: "up", うえ: "up", 下: "down", した: "down", 右: "right", みぎ: "right", 左: "left", ひだり: "left" };
   const FILLER_RE = /(えーと|えっと|えー|あー|うーん|みり|mm|ー|[はのがをでねっ])/g;
   const VALUE_RE = /^(\d+(?:\.\d*)?|\.\d+)$/;   // "8." (はってん) = 8
 
@@ -91,6 +92,29 @@
     if (/^(次|つぎ|ねくすと)(へ|に)?$/.test(pre)) return out({ type: "next" });
     if (/^(前|まえ|もどる|戻る)(へ|に)?$/.test(pre)) return out({ type: "prev" });
     if (/^(共通|きょうつう|ぜんぶ|全部)$/.test(pre)) return out({ type: "variant", variant: "*" });
+    // one cell up / down / right / left
+    const mv = pre.match(/^(上|うえ|下|した|右|みぎ|左|ひだり)(へ|に)?$/);
+    if (mv) return out({ type: "move", dir: MOVE_DIRS[mv[1]] });
+
+    // grid: "8行1列" / "8行目1列目" (optionally followed by a value: "8行1列 3", "8行1列3番", "8行2列 5.5"),
+    // or "8の1" / "8×1" / "8かける1" (no value). Rows are item numbers, columns count from 1 (left to right).
+    const digits = (t) => { const n = numeralize(t).replace(FILLER_RE, ""); return /^\d+$/.test(n) ? parseInt(n, 10) : null; };
+    const gm = pre.match(/^(.+?)(?:行目|行|ぎょうめ|ぎょう)(.+?)(?:列目|列|れつめ|れつ)(.*)$/);
+    if (gm) {
+      const no = digits(gm[1]), col = digits(gm[2]);
+      if (no != null && col != null) {
+        if (gm[3] === "") return out({ type: "cursor", no, col });
+        const rest = numeralize(gm[3]).replace(FILLER_RE, "").replace(/(番|ばん)$/, "");
+        const value = /[^0-9.]/.test(rest) ? null : toValue(rest);
+        return value == null ? out({ type: "unknown" }) : out({ type: "set", no, col, value });
+      }
+    }
+    const gx = pre.match(/^([^のx×]+)(?:の|x|×|かける)([^のx×]+)$/);
+    if (gx) {
+      const no = digits(gx[1]), col = digits(gx[2]);
+      if (no != null && col != null) return out({ type: "cursor", no, col });
+    }
+
     // "8番 ブイ1" / "8番のV1": move the cursor and switch the column in one go
     const cv = pre.match(/^(.+?)(?:番目|ばんめ|番|ばん)(?:の)?(?:v|ぶい|ゔい)(.+)$/);
     if (cv) {

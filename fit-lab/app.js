@@ -97,6 +97,27 @@ $("#theme-btn").onclick = () => {
 };
 applyTheme(prefGet("theme", "auto"));
 
+/* ---------- reload button: one click to load the page again; it lights up when the code changed ---------- */
+const code = { loaded: null };
+async function checkCode() {
+  if (!state.serverOk) return;
+  try {
+    const i = await fetch("/api/info", { cache: "no-store" }).then((r) => r.json());
+    const k = `${i.commit || ""}${i.dirty ? "+" : ""}`;
+    if (code.loaded == null) code.loaded = k;
+    const b = $("#reload-btn");
+    const fresh = k !== code.loaded;
+    b.classList.toggle("fresh", fresh);
+    // the label stays 「更新」 (no width change); the colour and the tooltip say a new version is there
+    b.title = fresh ? "新しい版のコードがあります。押すと反映します（保存していない値は先に保存する）"
+      : "ページを読み込み直す（直した版のコードを反映する。保存していない値は先に保存する）";
+  } catch { /* server gone: leave the button as it is */ }
+}
+$("#reload-btn").onclick = async () => {
+  if (state.dirty) { await save(true); if (state.dirty && !confirm("保存できなかった値があります。読み込み直しますか？")) return; }
+  location.reload();
+};
+
 /* ---------- data model ---------- */
 function variantIds(c) {
   const v = (c.variants || []).map((x) => x.id).filter(Boolean);
@@ -1068,6 +1089,9 @@ const VOICE_HELP = [
   ["「次」「前」", "カーソルを移動"],
   ["「ブイ1」「V2」「バリアント3」「共通」", "バリアントを切り替え"],
   ["「8番 ブイ1」", "番号と列を一度に選ぶ"],
+  ["「8行1列」「8の1」「8かける1」", "行（番号）と列（左から 1, 2, …）でマスを選ぶ"],
+  ["「8行1列 3」「8行2列 5.5」", "そのマスに値を入れる"],
+  ["「上」「下」「右」「左」", "カーソルを 1 マス動かす"],
   ["「はい」「OK」", "確認待ちの値を記録"],
   ["「取り消し」「戻して」", "直前の音声入力を取り消す"],
   ["「保存」", "すぐ保存"],
@@ -1215,6 +1239,13 @@ function advanceCursor(step) {
     setVariant(step > 0 ? vids[0] : vids[vids.length - 1]);
   }
   moveCursor(step);
+}
+/** The column id for "<n>列" (1 = the leftmost variant column); items measured once ("共通") only have 列 1. */
+function colId(it, n) {
+  if (!it || !(n >= 1)) return null;
+  if (itemKeys(state.campaign, it)[0] === ALL) return n === 1 ? ALL : null;
+  const vids = variantIds(state.campaign).filter((v) => v !== ALL);
+  return vids[n - 1] || null;
 }
 function setVariant(id) {
   voice.variant = id;
@@ -1660,6 +1691,7 @@ function applyVoice(no, key, value, raw, advance) {
   const label = `${no}番${key === ALL ? "" : ` ${key}`} = ${fmtV(value)}`;
   vlog(raw, label, { no, m });
   speak(`${no}番、${fmtV(value)}`);
+  voice.cursor = no;  // advance from the cell just recorded (「10行4列 2」, 「3番 2.3」), not from the old cursor
   if (advance) advanceCursor(1); else setCursor(no);
 }
 
@@ -1672,6 +1704,13 @@ function handleTranscripts(alts) {
   voice.status = "";
   switch (r.type) {
     case "set": {
+      if (r.col != null) {
+        const it0 = itemByNo(r.no);
+        if (!it0) { vlog(raw, `${r.no}行の項目がありません`); break; }
+        const id = colId(it0, r.col);
+        if (!id) { vlog(raw, `${r.col}列はありません`); break; }
+        setVariant(id);
+      }
       const fromPending = r.no == null && voice.pending;
       const no = r.no ?? (fromPending ? voice.pending.no : voice.cursor);
       const it = no != null ? itemByNo(no) : null;
@@ -1697,7 +1736,11 @@ function handleTranscripts(alts) {
     case "cursor": {
       if (!itemByNo(r.no)) { vlog(raw, `${r.no}番の項目がありません`); break; }
       let col = "";
-      if (r.variant != null) {
+      if (r.col != null) {
+        const id = colId(itemByNo(r.no), r.col);
+        if (!id) { vlog(raw, `${r.col}列はありません`); break; }
+        setVariant(id); col = ` ${id}`;
+      } else if (r.variant != null) {
         const vs = (state.campaign.variants || []).map((v) => v.id);
         const id = vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];
         if (!id) { vlog(raw, `バリアント ${r.variant} はありません`); break; }
@@ -1705,6 +1748,20 @@ function handleTranscripts(alts) {
       }
       voice.pending = null; setCursor(r.no); vlog(raw, `${r.no}番${col}へ移動`);
       if (col) speak(`${r.no}番、${col.trim()}`);
+      break;
+    }
+    case "move": {
+      voice.pending = null;
+      const names = { up: "上", down: "下", right: "右", left: "左" };
+      if (r.dir === "up" || r.dir === "down") moveCursor(r.dir === "down" ? 1 : -1);
+      else {
+        const it = itemByNo(voice.cursor);
+        const vids = variantIds(state.campaign).filter((v) => v !== ALL);
+        const k = vids.indexOf(voice.variant);
+        if (it && k >= 0 && itemKeys(state.campaign, it)[0] !== ALL) setVariant(vids[Math.min(vids.length - 1, Math.max(0, k + (r.dir === "right" ? 1 : -1)))]);
+        setCursor(voice.cursor);
+      }
+      vlog(raw, names[r.dir]);
       break;
     }
     case "next": voice.pending = null; advanceCursor(1); vlog(raw, "次へ"); break;
@@ -1834,4 +1891,6 @@ function renderCross() {
   connectEngine();
   renderModeTag();
   route();
+  checkCode();
+  setInterval(checkCode, 20000);
 })();

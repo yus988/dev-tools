@@ -6,10 +6,24 @@ const { parse, parseAlternatives, plausible } = require("./voice-parse.js");
 
 const pick = (r) => {
   const o = { type: r.type };
-  for (const k of ["no", "value", "variant"]) if (r[k] !== undefined) o[k] = r[k];
+  for (const k of ["no", "value", "variant", "col", "dir"]) if (r[k] !== undefined) o[k] = r[k];
   return o;
 };
 const cases = [
+  ["8行1列", { type: "cursor", no: 8, col: 1 }],
+  ["8行目、2列目。", { type: "cursor", no: 8, col: 2 }],
+  ["はちぎょういちれつ", { type: "cursor", no: 8, col: 1 }],
+  ["8の1", { type: "cursor", no: 8, col: 1 }],
+  ["8×4", { type: "cursor", no: 8, col: 4 }],
+  ["8かける3", { type: "cursor", no: 8, col: 3 }],
+  ["8行1列3", { type: "set", no: 8, col: 1, value: 3 }],
+  ["8行1列、3番。", { type: "set", no: 8, col: 1, value: 3 }],
+  ["12行2列 5.5", { type: "set", no: 12, col: 2, value: 5.5 }],
+  ["8行2列 5.5ミリ", { type: "set", no: 8, col: 2, value: 5.5 }],
+  ["上", { type: "move", dir: "up" }],
+  ["右へ", { type: "move", dir: "right" }],
+  ["ひだり", { type: "move", dir: "left" }],
+  ["下。", { type: "move", dir: "down" }],
   ["8番。V1。", { type: "cursor", no: 8, variant: 1 }],
   ["8番 ブイ1", { type: "cursor", no: 8, variant: 1 }],
   ["はちばんのぶいに", { type: "cursor", no: 8, variant: 2 }],

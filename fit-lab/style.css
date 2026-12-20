@@ -88,6 +88,8 @@ input, select, textarea { background: var(--panel); border: 1px solid var(--line
 .status { display: inline-block; width: 11em; text-align: right; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .status.dirty { color: var(--prov-text); font-weight: 700; }
 .theme-btn { width: 6.4em; text-align: center; padding: 4px 0; }
+.reload-btn { min-width: 4.5em; text-align: center; padding: 4px 8px; }
+.reload-btn.fresh { background: var(--prov-text, #c2410c); border-color: var(--prov-text, #c2410c); color: #fff; font-weight: 700; }
 .mode-tag { display: inline-block; width: 6.5em; text-align: center; font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; }
 
 main { flex: 1; min-height: 0; overflow: auto; }

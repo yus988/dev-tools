@@ -840,7 +840,7 @@ function renderScoreTable() {
   wrap.innerHTML = `<div class="scale-bar"><span class="scale-title">${esc(c.scale_title || "点")}</span>${chips}</div>
     <table class="items score" style="width:${tableW}">${colgroup}<thead><tr>${head}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols.length}" class="empty">項目なし</td></tr>`}</tbody></table>
-    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。${skipOn(c) ? `「${esc(skipLabel(c))}」＝ 試す意味がない（点を付けずに飛ばす）。` : ""}押し直すと置き換わり、前の点は履歴に残る（「履歴」かマスのすき間のダブルクリックで、直す・消す）。声なら「1番」「ブイ2」「3」のように言うと、太い枠が動いてボタンが押される。</div>`;
+    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。${skipOn(c) ? `「${esc(skipLabel(c))}」＝ 試す意味がない（点を付けずに飛ばす）。` : ""}押し直すと置き換わり、前の点は履歴に残る（「履歴」かマスのすき間のダブルクリックで、直す・消す）。声なら「8行2列」でマスを選び、「3番」でその点が押される（「8行2列 3番」と続けても言える）。太い枠が次に入るマス。</div>`;
   wrap.querySelectorAll("img[data-thumb]").forEach((img) => {
     state.backend.imageUrl(c.id, img.dataset.thumb).then((u) => { img.src = u; }, () => img.remove());
   });
@@ -1103,15 +1103,14 @@ function refreshItems() {
 
 /* ---------- voice entry (Web Speech API) ---------- */
 const VOICE_HELP = [
-  ["「1番 8.45」「いちばん はってんよんご」", "その番号の項目に記録（今のバリアント）。カーソルは次の項目へ"],
-  ["「8.45」「はちてんよんご」", "カーソル行に記録して、次の項目へ"],
-  ["「5番」", "カーソルを 5 番へ"],
-  ["「次」「前」", "カーソルを移動"],
-  ["「ブイ1」「V2」「バリアント3」「共通」", "バリアントを切り替え"],
-  ["「8番 ブイ1」", "番号と列を一度に選ぶ"],
-  ["「8行1列」「8の1」「8かける1」", "行（番号）と列（左から 1, 2, …）でマスを選ぶ"],
-  ["「8行1列 3」「8行2列 5.5」", "そのマスに値を入れる"],
+  ["言い方の決まり", "行 =「N行」（No の番号）、列 =「N列」（左から 1, 2, …）、値 =「N番」か数。この順で、どれも省ける"],
+  ["「8行2列 3番」「8行2列 8.45」", "そのマスに値を入れて、進む向きへ 1 マス進む"],
+  ["「3番」「8.45」「はってんよんご」", "カーソルのマスに値を入れて、進む向きへ"],
+  ["「8行 3番」「2列 3番」", "行だけ・列だけを指して値を入れる（もう片方は今のカーソル）"],
+  ["「8行2列」「8行」「2列」「8の2」", "カーソルを動かす"],
   ["「上」「下」「右」「左」", "カーソルを 1 マス動かす"],
+  ["「次」「前」", "進む向きに 1 マス動かす"],
+  ["「ブイ1」「V2」「共通」", "列を名前で選ぶ"],
   ["「はい」「OK」", "確認待ちの値を記録"],
   ["「取り消し」「戻して」", "直前の音声入力を取り消す"],
   ["「スキップ」", "点数の表で、今の枠を「試す意味がない」にして次の行へ"],
@@ -1282,7 +1281,7 @@ function moveCursor(dir) {
 /** Measurement key for an item under the current variant, or an error message. */
 function voiceKey(it) {
   if (itemKeys(state.campaign, it)[0] === ALL) return { key: ALL };
-  if (voice.variant === ALL) return { err: `${it.no}番はバリアントごとの項目です。「ブイ1」などでバリアントを選んでください` };
+  if (voice.variant === ALL) return { err: `${it.no}行は列ごとの項目です。「2列」のように列を選んでください` };
   return { key: voice.variant };
 }
 
@@ -1300,7 +1299,7 @@ const engine = {
 };
 // Words this page understands, given to the engine as the transcription prompt (200 characters max).
 // The base was checked against the real model: 「ブイ2」→「V2」, 「ブイいち 7」→「V1 7」, 「取り消し」.
-const PROMPT_BASE = "1番 8.45。2番 12.3。8行1列 3。V2。取り消し。次。";
+const PROMPT_BASE = "8行2列 3番。2行 8.45。5番。V2。取り消し。次。";
 const PROMPT_MAX = 200;
 
 /** Route the next session uses: the saved choice, else the engine when it is connected. */
@@ -1709,11 +1708,35 @@ function applyVoice(no, key, value, raw, advance) {
   renderTable();
   flashRow(no);
   pulsePick(no, key);
-  const label = `${no}番${key === ALL ? "" : ` ${key}`} = ${fmtV(value)}`;
-  vlog(raw, label, { no, m });
-  speak(`${no}番、${fmtV(value)}`);
+  vlog(raw, `${cellLabel(no, key)} = ${valueName(value)}`, { no, m });
+  speak(`${cellName(no, key)}、${valueName(value)}`);
   voice.cursor = no;  // advance from the cell just recorded (「10行4列 2」, 「3番 2.3」), not from the old cursor
   if (advance) advanceCursor(1); else setCursor(no);
+}
+
+/** A cell as it is said: 「8行2列」 (「8行」 for an item measured once). The same words as the input. */
+function cellName(no, key) {
+  const it = itemByNo(no);
+  if (!it || key === ALL || itemKeys(state.campaign, it)[0] === ALL) return `${no}行`;
+  const k = variantIds(state.campaign).filter((v) => v !== ALL).indexOf(key);
+  return k >= 0 ? `${no}行${k + 1}列` : `${no}行`;
+}
+/** For the log: 「8行2列（V2 0.40）」. */
+const cellLabel = (no, key) => `${cellName(no, key)}${key && key !== ALL ? `（${key}）` : ""}`;
+/** A value as it is said: 「3番」 on a score table (whole points), else the number. */
+const valueName = (v) => (isScore(state.campaign) && Number.isInteger(v) ? `${v}番` : fmtV(v));
+/** The column a parsed command names ("N列" or "ブイN") for item `it`: {id}, {err} or {} when it names none. */
+function voiceColumn(r, it) {
+  if (r.col != null) {
+    const id = colId(it, r.col);
+    return id ? { id } : { err: `${r.col}列はありません` };
+  }
+  if (r.variant != null) {
+    const vs = (state.campaign.variants || []).map((v) => v.id);
+    const id = vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];
+    return id ? { id } : { err: `バリアント ${r.variant} はありません` };
+  }
+  return {};
 }
 
 /** Final transcript alternatives from the recogniser (also the entry point for tests). */
@@ -1725,28 +1748,29 @@ function handleTranscripts(alts) {
   voice.status = "";
   switch (r.type) {
     case "set": {
-      if (r.col != null) {
-        const it0 = itemByNo(r.no);
-        if (!it0) { vlog(raw, `${r.no}行の項目がありません`); break; }
-        const id = colId(it0, r.col);
-        if (!id) { vlog(raw, `${r.col}列はありません`); break; }
-        setVariant(id);
+      const located = r.no != null || r.col != null || r.variant != null;
+      if (located) {
+        const it0 = itemByNo(r.no ?? voice.cursor);
+        if (!it0) { vlog(raw, `${r.no ?? "?"}行の項目がありません`); break; }
+        const c = voiceColumn(r, it0);
+        if (c.err) { vlog(raw, c.err); break; }
+        if (c.id) setVariant(c.id);
       }
-      const fromPending = r.no == null && voice.pending;
+      const fromPending = !located && voice.pending;
       const no = r.no ?? (fromPending ? voice.pending.no : voice.cursor);
       const it = no != null ? itemByNo(no) : null;
-      if (!it) { vlog(raw, `${no ?? "?"}番の項目がありません`); break; }
+      if (!it) { vlog(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
       const k = fromPending ? { key: voice.pending.key } : voiceKey(it);
       if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
       const cad = cadOf(it, k.key);
       if (!FitVoice.plausible(r.value, cad, it.range)) {
         voice.pending = { no, key: k.key, value: r.value, raw };
         setCursor(no);
-        vlog(raw, `確認待ち: ${no}番 ${fmtV(r.value)}（CAD ${isNum(cad) ? fmtV(cad) : "なし"}）`);
-        speak(`確認、${no}番、${fmtV(r.value)}`);
+        vlog(raw, `確認待ち: ${cellLabel(no, k.key)} ${valueName(r.value)}（${isScore(state.campaign) ? "点の範囲の外" : `CAD ${isNum(cad) ? fmtV(cad) : "なし"}`}）`);
+        speak(`確認、${cellName(no, k.key)}、${valueName(r.value)}`);
         break;
       }
-      // a bare value advances the cursor; "<番号>番 <値>" leaves the cursor after that item too
+      // the cursor moves on from the cell just recorded (進む向き)
       applyVoice(no, k.key, r.value, raw, true);
       break;
     }
@@ -1755,20 +1779,16 @@ function handleTranscripts(alts) {
       else vlog(raw, "確認待ちの値はありません");
       break;
     case "cursor": {
-      if (!itemByNo(r.no)) { vlog(raw, `${r.no}番の項目がありません`); break; }
-      let col = "";
-      if (r.col != null) {
-        const id = colId(itemByNo(r.no), r.col);
-        if (!id) { vlog(raw, `${r.col}列はありません`); break; }
-        setVariant(id); col = ` ${id}`;
-      } else if (r.variant != null) {
-        const vs = (state.campaign.variants || []).map((v) => v.id);
-        const id = vs.find((v) => v.toLowerCase() === `v${r.variant}`) || vs[r.variant - 1];
-        if (!id) { vlog(raw, `バリアント ${r.variant} はありません`); break; }
-        setVariant(id); col = ` ${id}`;
-      }
-      voice.pending = null; setCursor(r.no); vlog(raw, `${r.no}番${col}へ移動`);
-      if (col) speak(`${r.no}番、${col.trim()}`);
+      const no = r.no ?? voice.cursor;
+      const it = no != null ? itemByNo(no) : null;
+      if (!it) { vlog(raw, no == null ? "行が決まっていません。「8行」のように言ってください" : `${no}行の項目がありません`); break; }
+      const c = voiceColumn(r, it);
+      if (c.err) { vlog(raw, c.err); break; }
+      if (c.id) setVariant(c.id);
+      voice.pending = null; setCursor(no);
+      const key = voiceKey(it).key ?? voice.variant;
+      vlog(raw, `${cellLabel(no, key)}へ移動`);
+      speak(cellName(no, key));
       break;
     }
     case "move": {
@@ -1808,20 +1828,20 @@ function handleTranscripts(alts) {
       if (!skipOn(state.campaign)) { vlog(raw, "スキップは点数の表だけで使えます"); break; }
       const no = r.no ?? voice.cursor;
       const it = no != null ? itemByNo(no) : null;
-      if (!it) { vlog(raw, `${no ?? "?"}番の項目がありません`); break; }
+      if (!it) { vlog(raw, `${no ?? "?"}行の項目がありません`); break; }
       const k = voiceKey(it);
       if (k.err) { voice.status = k.err; vlog(raw, k.err); break; }
       const m = addSkip(no, k.key, { note: "音声入力" });
       voice.pending = null;
       renderTable(); flashRow(no); pulsePick(no, k.key);
-      vlog(raw, `${no}番${k.key === ALL ? "" : ` ${k.key}`} = ${skipLabel(state.campaign)}`, { no, m });
-      speak(`${no}番、スキップ`);
+      vlog(raw, `${cellLabel(no, k.key)} = ${skipLabel(state.campaign)}`, { no, m });
+      speak(`${cellName(no, k.key)}、スキップ`);
       voice.cursor = no;
       advanceCursor(1);  // the same way a recorded value moves (進む向き)
       break;
     }
     case "save": vlog(raw, "保存"); save(); break;
-    default: vlog(raw, "認識できません");
+    default: vlog(raw, r.hint ? `認識できません。${r.hint}` : "認識できません");
   }
   renderLive();
 }
@@ -1832,7 +1852,7 @@ function undoEntry(e) {
   if (i >= 0) { it.measurements.splice(i, 1); markDirty(); renderTable(); flashRow(e.undo.no); }
   e.undone = true;
   vlog("", `取消: ${e.action}`);
-  speak(`取り消し、${e.undo.no}番`);
+  speak(`取り消し、${cellName(e.undo.no, e.undo.m && e.undo.m.variant)}`);
 }
 
 /* ---------- summaries ---------- */

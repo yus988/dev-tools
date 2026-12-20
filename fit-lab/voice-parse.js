@@ -73,12 +73,21 @@
 
   /**
    * Parse one final transcript.
+   *
+   * The common rule for rows, columns and values (12/20):
+   *   行 = "N行"  (the item number)         列 = "N列" (1, 2, … from the left) or "ブイN" (the column named VN)
+   *   値 = "N番"  or a plain number ("8.45", "はってんよんご")
+   * in that order, each part optional: "8行2列 3番", "8行 3番", "2列", "3番", "8行 8.45", "8行2列".
+   * "N番" is a value, never a row: short bare numerals (「に」「ご」) are too short for the voice engine,
+   * and 「ごばん」 is long enough. "8の1" / "8×1" / "8かける1" pick a cell too.
+   *
    * Returns {type, ...} with type one of:
-   *   set {no?, value}   value for item `no`, or for the cursor row when `no` is absent
-   *   cursor {no}        move the cursor to item `no`
+   *   set {no?, col?, variant?, value}   value for that cell; missing parts = the cursor's
+   *   cursor {no?, col?, variant?}       move the cursor (row and / or column)
+   *   move {dir}                         one cell up / down / right / left
    *   next | prev | undo | save | confirm | skip   (skip: score tables, "not worth trying")
-   *   variant {variant}  1-based variant number, or "*" for 共通
-   *   unknown
+   *   variant {variant}                  1-based variant number, or "*" for 共通
+   *   unknown {hint?}
    * Every result carries `norm`, the normalised text, for logging.
    */
   function parse(text) {
@@ -93,58 +102,46 @@
     if (/^(次|つぎ|ねくすと)(へ|に)?$/.test(pre)) return out({ type: "next" });
     if (/^(前|まえ|もどる|戻る)(へ|に)?$/.test(pre)) return out({ type: "prev" });
     if (/^(共通|きょうつう|ぜんぶ|全部)$/.test(pre)) return out({ type: "variant", variant: "*" });
-    // one cell up / down / right / left
     const mv = pre.match(/^(上|うえ|下|した|右|みぎ|左|ひだり)(へ|に)?$/);
     if (mv) return out({ type: "move", dir: MOVE_DIRS[mv[1]] });
-
-    // grid: "8行1列" / "8行目1列目" (optionally followed by a value: "8行1列 3", "8行1列3番", "8行2列 5.5"),
-    // or "8の1" / "8×1" / "8かける1" (no value). Rows are item numbers, columns count from 1 (left to right).
-    const digits = (t) => { const n = numeralize(t).replace(FILLER_RE, ""); return /^\d+$/.test(n) ? parseInt(n, 10) : null; };
-    const gm = pre.match(/^(.+?)(?:行目|行|ぎょうめ|ぎょう)(.+?)(?:列目|列|れつめ|れつ)(.*)$/);
-    if (gm) {
-      const no = digits(gm[1]), col = digits(gm[2]);
-      if (no != null && col != null) {
-        if (gm[3] === "") return out({ type: "cursor", no, col });
-        const rest = numeralize(gm[3]).replace(FILLER_RE, "").replace(/(番|ばん)$/, "");
-        const value = /[^0-9.]/.test(rest) ? null : toValue(rest);
-        return value == null ? out({ type: "unknown" }) : out({ type: "set", no, col, value });
-      }
-    }
-    const gx = pre.match(/^([^のx×]+)(?:の|x|×|かける)([^のx×]+)$/);
-    if (gx) {
-      const no = digits(gx[1]), col = digits(gx[2]);
-      if (no != null && col != null) return out({ type: "cursor", no, col });
-    }
-
-    // "8番 ブイ1" / "8番のV1": move the cursor and switch the column in one go
-    const cv = pre.match(/^(.+?)(?:番目|ばんめ|番|ばん)(?:の)?(?:v|ぶい|ゔい)(.+)$/);
-    if (cv) {
-      const no = numeralize(cv[1]).replace(FILLER_RE, "");
-      const vn = numeralize(cv[2]).replace(FILLER_RE, "");
-      if (/^\d+$/.test(no) && /^\d+$/.test(vn)) return out({ type: "cursor", no: parseInt(no, 10), variant: parseInt(vn, 10) });
-    }
     const vm = pre.match(/^(?:v|ぶい|ゔい|ばりあんと|へんしゅ)(.+)$/);
     if (vm) {
       const n = numeralize(vm[1]).replace(FILLER_RE, "");
       if (/^\d+$/.test(n)) return out({ type: "variant", variant: parseInt(n, 10) });
       return out({ type: "unknown" });
     }
+    const digits = (t) => { const n = numeralize(t).replace(FILLER_RE, ""); return /^\d+$/.test(n) ? parseInt(n, 10) : null; };
+    // "8の1" / "8×1" / "8かける1": row 8, column 1
+    const gx = pre.match(/^([^のx×]+)(?:の|x|×|かける)([^のx×]+)$/);
+    if (gx) {
+      const no = digits(gx[1]), col = digits(gx[2]);
+      if (no != null && col != null) return out({ type: "cursor", no, col });
+    }
 
     let s = pre
+      .replace(/ぶい|ゔい|ばりあんと/g, "v")
+      .replace(/行目|ぎょうめ|ぎょう/g, "行")
+      .replace(/列目|れつめ|れつ/g, "列")
       .replace(/ばんめ|番目|ばん/g, "番")
-      .replace(/番(に|は|の|が)(?=[0-9])/g, "番");   // particle only before written digits: "2番に4.21", but "3番にてんさん" = 2.3
+      .replace(/(行|列|番)(に|は|の|が)(?=[0-9])/g, "$1");   // particle only before written digits: "2行に4.21", but "3行にてんさん" = 2.3
     s = numeralize(s).replace(FILLER_RE, "");
-    if (/[^0-9.番]/.test(s)) return out({ type: "unknown" });
+    if (/[^0-9.行列番v]/.test(s)) return out({ type: "unknown" });
 
-    const m = s.match(/^(\d+)番(.*)$/);
-    if (m) {
-      const no = parseInt(m[1], 10);
-      if (m[2] === "") return out({ type: "cursor", no });
-      const value = toValue(m[2]);
-      return value == null ? out({ type: "unknown" }) : out({ type: "set", no, value });
-    }
-    const value = toValue(s);
-    return value == null ? out({ type: "unknown" }) : out({ type: "set", value });
+    // "ブイ2 3番" loses its space ("v23番"), so the column after v is one digit
+    const m = s.match(/^(?:(\d+)行)?(?:(\d+)列|v(\d))?(.*)$/);
+    const r = {};
+    if (m[1] != null) r.no = parseInt(m[1], 10);
+    if (m[2] != null) r.col = parseInt(m[2], 10);
+    if (m[3] != null) r.variant = parseInt(m[3], 10);
+    const rest = m[4];
+    const located = m[1] != null || m[2] != null || m[3] != null;
+    if (rest === "") return out(located ? { type: "cursor", ...r } : { type: "unknown" });
+    const bn = rest.match(/^(\d+)番$/);
+    const value = bn ? parseInt(bn[1], 10) : toValue(rest);
+    if (value != null) return out({ type: "set", ...r, value });
+    // the old "1番 8.45" (番 as the row): say what changed
+    if (/^\d+番[\d.]+$/.test(rest)) return out({ type: "unknown", hint: "行は「N行」、値は「N番」か数で言ってください（例「1行 8.45」）" });
+    return out({ type: "unknown" });
   }
 
   /**

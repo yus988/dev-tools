@@ -54,7 +54,7 @@ UI labels are Japanese; the data keeps English keys (`kind: "hole"` → 穴, `me
   - Provisional values (`provisional: true`, e.g. read from a voice memo, not yet confirmed) are shown in yellow italics, with a tooltip and a legend entry.
   - Click a row to highlight its callout in the image panel (switching image if needed); click a callout to select its row.
   - Layout: the image panel is on the left of the table. Drag the bar between them (default image panel ≈ 33 %), drag header borders to resize columns; double-click either to reset. Widths are remembered per browser (localStorage). Below 1000 px the image panel stacks under the table. Images are scaled to fit the panel.
-  - **Score campaigns** (the campaign has a `scale`): points on a fixed scale (e.g. fit 1–5) instead of measurements. No CAD / Δ columns or step selector; each variant cell has one button per scale value. **A click records the value and saves at once** (no keyboard, no save step). The current value's button is filled green at the middle of the scale, amber a step away and red at the ends. Clicking another value replaces it; the old one stays in the history (edit or delete it from the 履歴 button shown at 2+ entries, or by double-clicking the cell's background). The skip button after the points marks a cell as not worth trying (no points); by voice say 「スキップ」 (moves to the next row). The 履歴 button keeps its place even with one entry (just invisible) and an off-scale value floats in the cell's corner, so nothing moves when they appear. There is no column selector: while voice is on, the cell the next value goes to (voice row × column) is outlined and its column header filled. 「1番」 moves the row, 「ブイ2」 the column, and 「3」 presses that cell's 3 (the button pulses). Clicking a button moves the voice row and column there too. The scale's meanings are listed above the table. A row can show a small picture at its left (the item's `thumb`). A score campaign with no `images` hides the image panel.
+  - **Score campaigns** (the campaign has a `scale`): points on a fixed scale (e.g. fit 1–5) instead of measurements. No CAD / Δ columns or step selector; each variant cell has one button per scale value. **A click records the value and saves at once** (no keyboard, no save step). The current value's button is filled green at the middle of the scale, amber a step away and red at the ends. Clicking another value replaces it; the old one stays in the history (edit or delete it from the 履歴 button shown at 2+ entries, or by double-clicking the cell's background). The skip button after the points marks a cell as not worth trying (no points); by voice say 「スキップ」 (moves on in the 進む向き direction). The 履歴 button keeps its place even with one entry (just invisible) and an off-scale value floats in the cell's corner, so nothing moves when they appear. There is no column selector: while voice is on, the cell the next value goes to (voice row × column) is outlined and its column header filled. 「8行」 moves the row, 「2列」 the column, and 「3番」 presses that cell's 3 (「8行2列 3番」 in one go works too; the button pulses). Clicking a button moves the voice row and column there too. The scale's meanings are listed above the table. A row can show a small picture at its left (the item's `thumb`). A score campaign with no `images` hides the image panel.
   - The variants and their parameters are in a collapsible バリアント section below the table and on the summary tab.
   - **保存** (or Ctrl+S) writes the whole campaign. The status label shows unsaved changes; leaving the page with unsaved edits asks first.
   - **CSV 出力** — long format, one row per measurement (plus empty rows for unmeasured cells), UTF-8 with BOM for Excel.
@@ -68,32 +68,33 @@ Press **音声入力** in the toolbar and read values aloud while measuring; no 
 
 - **更新** (top bar): load the page again so edited code takes effect (unsaved values are saved first). The button changes colour when the server's commit differs from the one the page was opened with.
 - **進む向き** (toolbar): where the cursor goes after a value. **下（番号）** = the next item, same column; **右** = the next column of the same item, then the first column of the next item. 「次」 / 「前」 follow it too. Remembered per browser (app).
-- **声のエンジン（PC の中）** (default): [voice-io](../voice-io/README.en.md) does the microphone, transcription and read-aloud on this PC. It does not depend on the browser, so it works in any browser (Vivaldi too). The page loads `http://127.0.0.1:47840/client.js` and uses the engine when it connects. The microphone is chosen on the engine's status page (**変更** next to マイク: … in the toolbar, `http://127.0.0.1:47840/`). The page passes the words spoken on it (「1番 8.45」「8行1列 3」「V2」「取り消し」「次」, and column names not of the form 「V1」) as the transcription prompt (200 characters max). It does not list the item numbers: on short sounds the transcriber wrote such a list back. Start the engine with voice-io's `scripts\install-task.cmd` (when it does not connect, a notice under the toolbar says so, with **つなぎ直す**).
+- **声のエンジン（PC の中）** (default): [voice-io](../voice-io/README.en.md) does the microphone, transcription and read-aloud on this PC. It does not depend on the browser, so it works in any browser (Vivaldi too). The page loads `http://127.0.0.1:47840/client.js` and uses the engine when it connects. The microphone is chosen on the engine's status page (**変更** next to マイク: … in the toolbar, `http://127.0.0.1:47840/`). The page passes the words spoken on it (「8行2列 3番」「2行 8.45」「5番」「V2」「取り消し」「次」, and column names not of the form 「V1」) as the transcription prompt (200 characters max). It does not list the item numbers: on short sounds the transcriber wrote such a list back. Start the engine with voice-io's `scripts\install-task.cmd` (when it does not connect, a notice under the toolbar says so, with **つなぎ直す**).
 - **ブラウザ（Chrome・Edge）**: the fallback without the engine. The browser's Web Speech API (`SpeechRecognition`, `ja-JP`, continuous), in **Chrome / Edge** on `localhost` or `https` (the microphone needs a secure context). Other browsers show a message instead.
 
 The choice is kept in the browser (until chosen: the engine when it is connected).
 
 > **Privacy:** on the browser route, Chrome and Edge send the microphone audio to the browser vendor's cloud speech service (Google / Microsoft) for recognition. For anything that must not leave the machine, use the voice engine.
 
-Context: the **current variant** (toolbar バリアント, or by voice) and a **cursor row** (highlighted with a blue bar). Items whose CAD is shared (`"*"`) are always recorded as `*`.
+**How to say it**: a row is 「N行」 (the No), a column 「N列」 (1, 2, … from the left; an item with shared CAD (`"*"`) has column 1 only), a value 「N番」 or a number (「8.45」「はってんよんご」). Say them in that order; each part can be left out (the cursor's is used). The read-aloud uses the same words (「8行2列、3番」). A bare point such as 「3」「ご」 is so short that the voice engine may drop it as noise, so say 「3番」「ごばん」 (checked with synthetic voices on 12/20: 「に」「ご」 were dropped by the segmenter, and so were English 「ワン」「ツー」「フォー」; 「N番」 came out right 14 times in 15). The old 「1番 8.45」 (番 as the row) is not read; a hint says how to say it now.
+
+Context: the **cursor's cell** (the row highlighted with a blue bar, the column = the toolbar バリアント). Items whose CAD is shared (`"*"`) are always recorded as `*`.
 
 | say | action |
 |---|---|
-| 「1番 8.45」「いちばん はってんよんご」「3番 2.3」 | record item 1 (3) for the current variant; the cursor moves to the next item |
-| 「8.45」「はちてんよんご」 | record the cursor row, then move the cursor to the next item |
-| 「8番 ブイ1」 | move to item 8 and column V1 at once |
-| 「8行1列」「8の1」「8かける1」 | pick a cell by row (item number) and column (1, 2, … from the left) |
-| 「8行1列 3」「8行2列 5.5」「8行1列 3番」 | record that cell, then move in the 進む向き direction |
+| 「8行2列 3番」「はちぎょう にれつ さんばん」「8行2列 8.45」 | record that cell, then move one cell in the 進む向き direction |
+| 「3番」「8.45」「はちてんよんご」 | record the cursor's cell, then move on |
+| 「8行 3番」「2行 8.45」「2列 3番」 | name only the row or only the column (the other one stays the cursor's) |
+| 「8行2列」「8行」「2列」「8の2」「8かける2」 | move the cursor |
 | 「上」「下」「右」「左」 | move the cursor one cell |
-| 「5番」 | move the cursor to item 5 |
-| 「次」「前」 | move the cursor |
-| 「ブイ1」「V2」「バリアント3」「共通」 | switch the current variant (the engine writes 「ブイ2」 as 「V2」; both are the same) |
+| 「次」「前」 | move one cell in the 進む向き direction |
+| 「ブイ1」「V2」「共通」, 「8行ブイ2 3番」 | pick a column by name (the engine writes 「ブイ2」 as 「V2」; both are the same) |
+| 「スキップ」 | score tables: mark the cursor's cell as not worth trying, then move on |
 | 「はい」「OK」 | accept a value waiting for confirmation |
 | 「取り消し」「戻して」 | undo the last voice entry (or drop a pending confirmation) |
 | 「保存」 | save now |
 
 - Numbers may be digits (also full-width), kanji (八点四五) or kana (はってんよんご, じゅうに, れい / ゼロ); 点 / てん is the decimal point. Fillers (えーと, ミリ, は / の) are ignored.
-- **Safety:** a value is applied only when |value − CAD| ≤ max(1.0 mm, 15 % of CAD). Otherwise (or when the item has no CAD) the live bar shows 「確認: 1番 84.50 ?」; say 「はい」 to record it or say a new value to replace it.
+- **Safety:** a value is applied only when |value − CAD| ≤ max(1.0 mm, 15 % of CAD). Otherwise (or when the item has no CAD) the live bar shows 「確認: 1行 84.50 ?」; say 「はい」 to record it or say a new value to replace it.
 - Feedback: a fixed-height live bar shows what is being heard; the changed row flashes; the voice log (time, raw transcript, action) lists every entry with a 取消 button for per-entry undo; 読み上げ reads the recorded value back (off by default; on the engine route in the engine's voice, cutting off the previous read-back; on the browser route via `speechSynthesis`; either way the read-back is not taken as input).
 - While voice entry is on, changes are saved automatically ~2 s after the last edit. Voice entries are stored with `note: "音声入力"`.
 - "Browsers", "Restart policy" and "Microphone" below are about the browser route. On the engine route the level bar shows the engine's microphone level, the live bar says 聞き取り中 while the engine hears a voice, and the first line of the diagnostics shows the route, the engine's version and state and its microphone.

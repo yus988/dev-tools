@@ -10,42 +10,53 @@ const pick = (r) => {
   return o;
 };
 const cases = [
+  // the common rule: 行 = "N行", 列 = "N列" (or ブイN), 値 = "N番" or a number, in that order, each optional
+  ["8行2列 3番", { type: "set", no: 8, col: 2, value: 3 }],
+  ["はちぎょう にれつ さんばん", { type: "set", no: 8, col: 2, value: 3 }],
+  ["8行1列、3番。", { type: "set", no: 8, col: 1, value: 3 }],
+  ["8行1列3", { type: "set", no: 8, col: 1, value: 3 }],
+  ["12行2列 5.5", { type: "set", no: 12, col: 2, value: 5.5 }],
+  ["8行2列 5.5ミリ", { type: "set", no: 8, col: 2, value: 5.5 }],
+  ["十二行。四列。五点を。", { type: "set", no: 12, col: 4, value: 5 }],
+  ["8行 3番", { type: "set", no: 8, value: 3 }],
+  ["2列 3番", { type: "set", col: 2, value: 3 }],
+  ["8行ブイ2 3番", { type: "set", no: 8, variant: 2, value: 3 }],
+  ["8行V2 5.5", { type: "set", no: 8, variant: 2, value: 5.5 }],
+  ["3番", { type: "set", value: 3 }],
+  ["ごばん", { type: "set", value: 5 }],
+  ["5番。", { type: "set", value: 5 }],
+  ["5番は", { type: "set", value: 5 }],
   ["8行1列", { type: "cursor", no: 8, col: 1 }],
   ["8行目、2列目。", { type: "cursor", no: 8, col: 2 }],
   ["はちぎょういちれつ", { type: "cursor", no: 8, col: 1 }],
+  ["2行。1列。", { type: "cursor", no: 2, col: 1 }],
+  ["8行", { type: "cursor", no: 8 }],
+  ["2列", { type: "cursor", col: 2 }],
+  ["8行ブイ1", { type: "cursor", no: 8, variant: 1 }],
   ["8の1", { type: "cursor", no: 8, col: 1 }],
   ["8×4", { type: "cursor", no: 8, col: 4 }],
   ["8かける3", { type: "cursor", no: 8, col: 3 }],
-  ["8行1列3", { type: "set", no: 8, col: 1, value: 3 }],
-  ["8行1列、3番。", { type: "set", no: 8, col: 1, value: 3 }],
-  ["12行2列 5.5", { type: "set", no: 12, col: 2, value: 5.5 }],
-  ["8行2列 5.5ミリ", { type: "set", no: 8, col: 2, value: 5.5 }],
   ["上", { type: "move", dir: "up" }],
   ["右へ", { type: "move", dir: "right" }],
   ["ひだり", { type: "move", dir: "left" }],
   ["下。", { type: "move", dir: "down" }],
-  ["8番。V1。", { type: "cursor", no: 8, variant: 1 }],
-  ["8番 ブイ1", { type: "cursor", no: 8, variant: 1 }],
-  ["はちばんのぶいに", { type: "cursor", no: 8, variant: 2 }],
-  ["12番V3", { type: "cursor", no: 12, variant: 3 }],
-
-  // item number + value
   ["スキップ", { type: "skip" }],
   ["すきっぷ", { type: "skip" }],
-  ["1番8.45", { type: "set", no: 1, value: 8.45 }],
-  ["1番 8.45", { type: "set", no: 1, value: 8.45 }],
-  ["3番 2.3", { type: "set", no: 3, value: 2.3 }],
-  ["いちばん はってんよんご", { type: "set", no: 1, value: 8.45 }],
-  ["イチバン ハッテンヨンゴ", { type: "set", no: 1, value: 8.45 }],
-  ["一番八点四五", { type: "set", no: 1, value: 8.45 }],
-  ["１番　８．４５", { type: "set", no: 1, value: 8.45 }],
-  ["じゅうにばん にじゅうろくてんななはち", { type: "set", no: 12, value: 26.78 }],
-  ["12番目 26.70", { type: "set", no: 12, value: 26.7 }],
-  ["5番は8.2", { type: "set", no: 5, value: 8.2 }],
-  ["2番に4.21", { type: "set", no: 2, value: 4.21 }],
-  ["3番、8点2ミリ", { type: "set", no: 3, value: 8.2 }],
-  ["さんばん にてんさん", { type: "set", no: 3, value: 2.3 }],
-  // value alone → cursor row
+  // row + value (measurements)
+  ["1行8.45", { type: "set", no: 1, value: 8.45 }],
+  ["1行 8.45", { type: "set", no: 1, value: 8.45 }],
+  ["いちぎょう はってんよんご", { type: "set", no: 1, value: 8.45 }],
+  ["イチギョウ ハッテンヨンゴ", { type: "set", no: 1, value: 8.45 }],
+  ["一行八点四五", { type: "set", no: 1, value: 8.45 }],
+  ["１行　８．４５", { type: "set", no: 1, value: 8.45 }],
+  ["じゅうにぎょう にじゅうろくてんななはち", { type: "set", no: 12, value: 26.78 }],
+  ["12行目 26.70", { type: "set", no: 12, value: 26.7 }],
+  ["5行は8.2", { type: "set", no: 5, value: 8.2 }],
+  ["2行に4.21", { type: "set", no: 2, value: 4.21 }],
+  ["3行、8点2ミリ", { type: "set", no: 3, value: 8.2 }],
+  ["さんぎょう にてんさん", { type: "set", no: 3, value: 2.3 }],
+  ["2行 はち", { type: "set", no: 2, value: 8 }],
+  // value alone → the cursor's cell
   ["8.45", { type: "set", value: 8.45 }],
   ["はちてんよんご", { type: "set", value: 8.45 }],
   ["れいてんいちに", { type: "set", value: 0.12 }],
@@ -54,18 +65,16 @@ const cases = [
   ["えーと 8.3", { type: "set", value: 8.3 }],
   ["8.45mm", { type: "set", value: 8.45 }],
   ["はってん", { type: "set", value: 8 }],
-  ["2番 はち", { type: "set", no: 2, value: 8 }],
   ["きゅうてんきゅう", { type: "set", value: 9.9 }],
   ["ろくてんごー", { type: "set", value: 6.5 }],
   ["しちてんなな", { type: "set", value: 7.7 }],
-  // cursor moves
-  ["5番", { type: "cursor", no: 5 }],
-  ["ごばん", { type: "cursor", no: 5 }],
+  ["3", { type: "set", value: 3 }],
+  // moves
   ["次", { type: "next" }],
   ["つぎ", { type: "next" }],
   ["前", { type: "prev" }],
   ["まえ", { type: "prev" }],
-  // variants
+  // columns by name
   ["ブイ1", { type: "variant", variant: 1 }],
   ["V2", { type: "variant", variant: 2 }],
   ["ｖ３", { type: "variant", variant: 3 }],
@@ -86,10 +95,9 @@ const cases = [
   ["Ｖ２。", { type: "variant", variant: 2 }],
   ["v3", { type: "variant", variant: 3 }],
   ["V 1。", { type: "variant", variant: 1 }],
-  ["1番 8.45。", { type: "set", no: 1, value: 8.45 }],
-  ["2番、12.3。", { type: "set", no: 2, value: 12.3 }],
+  ["1行 8.45。", { type: "set", no: 1, value: 8.45 }],
+  ["2行、12.3。", { type: "set", no: 2, value: 12.3 }],
   ["8.45。", { type: "set", value: 8.45 }],
-  ["5番。", { type: "cursor", no: 5 }],
   ["次。", { type: "next" }],
   ["前。", { type: "prev" }],
   ["取り消し。", { type: "undo" }],
@@ -97,10 +105,12 @@ const cases = [
   ["はい。", { type: "confirm" }],
   ["OK。", { type: "confirm" }],
   // rejected
+  ["1番 8.45", { type: "unknown" }],   // the old rule (番 = row): unknown, with a hint
   ["こんにちは", { type: "unknown" }],
-  ["1番 8.4.5", { type: "unknown" }],
+  ["1行 8.4.5", { type: "unknown" }],
   ["", { type: "unknown" }],
   ["ブイ", { type: "unknown" }],
+  ["番", { type: "unknown" }],
 ];
 
 for (const [text, want] of cases) {
@@ -108,14 +118,18 @@ for (const [text, want] of cases) {
 }
 
 test("parse keeps the normalised text", () => {
-  assert.equal(parse("１番　８．４５").norm, "1番8.45");
+  assert.equal(parse("１行　８．４５").norm, "1行8.45");
+});
+
+test("the old 「1番 8.45」 says how to say it now", () => {
+  assert.match(parse("1番 8.45").hint, /N行/);
 });
 
 test("parseAlternatives picks the first known alternative", () => {
-  const r = parseAlternatives(["こんにちは", "1番8.45", "8.45"]);
+  const r = parseAlternatives(["こんにちは", "1行8.45", "8.45"]);
   assert.equal(r.type, "set");
   assert.equal(r.no, 1);
-  assert.equal(r.raw, "1番8.45");
+  assert.equal(r.raw, "1行8.45");
   assert.equal(parseAlternatives(["あいう"]).type, "unknown");
 });
 

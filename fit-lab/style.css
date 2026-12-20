@@ -58,7 +58,7 @@
   /* table column widths (overridden from saved prefs) */
   --w-no: 3em; --w-name: 13em; --w-part: 6.5em; --w-kind: 4.8em; --w-dir: 3.4em; --w-mate: 7.5em;
   --w-cad: 6.6ch; --w-meas: 7.4ch; --w-d: 6.6ch;
-  --w-thumb: 64px; --w-sname: 6.5em; --w-spart: 24em; --w-score: 13ch;
+  --w-thumb: 64px; --w-sname: 6.5em; --w-spart: 18em; --w-score: 13.4em;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -188,7 +188,16 @@ table.items.score td.thumb { padding: 2px; text-align: center; }
 table.items.score td.thumb img { display: block; width: 100%; height: 54px; object-fit: contain; background: #fff; border-radius: 4px; }
 table.items.score td.wrap { white-space: normal; font-size: 12px; color: var(--muted); line-height: 1.3; }
 table.items.score td.meas { text-align: center; }
-table.items.score .meas-in { text-align: center; font-weight: 700; font-size: 15px; }
+table.items.score td.meas { white-space: nowrap; }
+.picks { display: inline-flex; gap: 2px; vertical-align: middle; }
+button.pick { width: 1.75em; height: 2em; padding: 0; font-weight: 700; font-size: 14px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+button.pick:hover { border-color: var(--accent); color: var(--text); }
+button.pick.on { color: #fff; border: 2px solid var(--text); background: var(--accent); }
+button.pick.on.s-ok { background: #2ea043; } button.pick.on.s-near { background: #c98a12; } button.pick.on.s-far { background: #d1453b; }
+button.pick.prov { font-style: italic; border-color: var(--prov-text); color: var(--prov-text); }
+button.hist-btn { margin-left: 3px; padding: 0 3px; height: 2em; font-size: 11px; color: var(--muted); border: 1px solid transparent; background: transparent; cursor: pointer; vertical-align: middle; }
+button.hist-btn:hover { border-color: var(--line); color: var(--text); }
+table.items.score .odd { margin-left: 3px; font-weight: 700; }
 table.items.score .lbl { color: var(--muted); font-size: 12px; margin-left: 8px; }
 .s-ok { background: var(--zero); } .s-near { background: var(--pos1); } .s-far { background: var(--pos3); }
 
@@ -222,9 +231,16 @@ table.params th { text-align: left; background: var(--panel-2); }
 table.kv th { width: 7em; }
 
 /* voice diagnostics */
-.mini-meter, .diag-meter .meter { display: inline-block; width: 64px; height: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); overflow: hidden; vertical-align: middle; }
+.mini-meter, .diag-meter .meter { display: inline-block; width: 90px; height: 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-2); overflow: hidden; vertical-align: middle; }
 .diag-meter .meter { width: 200px; height: 10px; }
 .meter-bar { display: block; height: 100%; width: 0; background: var(--accent); }
+.mic-pick select { max-width: 22em; }
+.browser-warn { flex: none; padding: 5px 14px; border-bottom: 1px solid var(--line); background: var(--prov-bg); color: var(--prov-text); font-size: 13px; }
+.browser-warn button { margin-left: 8px; }
+.mic-level { display: inline-flex; gap: 6px; align-items: center; }
+#mic-state { display: inline-block; width: 3.5em; color: var(--muted); }
+.mic-level.loud .meter-bar { background: #2ea043; }
+.mic-level.loud #mic-state { color: #2ea043; font-weight: 600; }
 details.diag { flex: none; border-bottom: 1px solid var(--line); padding: 2px 14px; font-size: 12px; }
 details.diag summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
 .diag-body { height: 16em; display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; }

@@ -10,7 +10,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const KIND_LABEL = { hole: "穴", boss: "ボス・軸", gap: "隙間", height: "高さ", other: "その他" };
 const METHOD_LABEL = {
   caliper: "ノギス", micrometer: "マイクロメータ", "pin gauge": "ピンゲージ", "feeler gauge": "シックネスゲージ",
-  "height gauge": "ハイトゲージ", "fit test": "はめあい確認", visual: "目視",
+  "height gauge": "ハイトゲージ", "fit test": "はめあい確認", visual: "目視", feel: "手で確かめた点",
 };
 const BY_LABEL = { user: "本人" };
 const PROV_TEXT = "仮の値（音声メモなど・未確認）";
@@ -476,14 +476,14 @@ function variantsTable(c) {
   </tbody></table>`;
 }
 
-async function save() {
+async function save(quiet = false) {
   if (!state.campaign || state.saving || !state.dirty) return;
   state.saving = true; renderStatus();
   const edits = state.dirty;
   try {
     await state.backend.put(state.cid, state.campaign);
     state.dirty = Math.max(0, state.dirty - edits);
-    toast("campaign.json を保存しました");
+    if (!quiet) toast("campaign.json を保存しました");
   } catch (err) {
     toast("保存に失敗: " + err.message, true);
   } finally {
@@ -493,9 +493,9 @@ async function save() {
 function markDirty() {
   state.dirty++;
   renderStatus();
-  if (voice.on) {   // autosave while hands-free
+  if (voice.on || isScore(state.campaign)) {   // autosave while hands-free, and for click-to-score tables
     clearTimeout(voice.saveTimer);
-    voice.saveTimer = setTimeout(save, 2000);
+    voice.saveTimer = setTimeout(() => save(true), voice.on ? 2000 : 800);
   }
 }
 
@@ -581,10 +581,12 @@ function viewItems() {
       <label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>
       <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力（Chrome / Edge）"></button>
       <button type="button" id="voice-help-btn" class="small help-btn" title="音声コマンドの一覧">?</button>
-      <span class="mini-meter" title="マイクの入力レベル"><span class="meter-bar"></span></span>
+      <label class="mic-pick" title="音声入力に使うマイク（ブラウザごとに覚える）">マイク <select id="mic-sel"><option value="">既定のマイク</option></select></label>
+      <span class="mic-level" id="mic-level" title="マイクの入力レベル（話すと伸びる）"><span class="mini-meter"><span class="meter-bar"></span></span><span id="mic-state">オフ</span></span>
       <label title="記録した値を読み上げる"><input type="checkbox" id="readback"${prefGet("readback", "") === "1" ? " checked" : ""}> 読み上げ</label>
       <div class="live" id="live"><span class="st" id="live-st"></span><span id="live-text"></span></div>
     </div>
+    ${BROWSER.ok ? "" : `<div class="browser-warn">このブラウザ（${esc(BROWSER.name)}）では、声が文字になりません（マイクのレベルは動いても、認識のサービスにつながらない）。音声入力は Chrome か Edge で開いてください。<button type="button" class="small" id="copy-url">この URL をコピー</button></div>`}
     <div class="voice-log" id="voice-log"${voice.on ? "" : " hidden"}></div>
     <details class="diag" id="diag"${prefGet("diag-open", "") === "1" ? " open" : ""}><summary>音声の診断</summary>
       <div class="diag-body">
@@ -601,6 +603,13 @@ function viewItems() {
   $("#var-sel").onchange = (e) => { voice.variant = e.target.value; voice.pending = null; renderLive(); };
   $("#readback").onchange = (e) => prefSet("readback", e.target.checked ? "1" : null);
   $("#voice-btn").onclick = () => (voice.on ? stopVoice() : startVoice());
+  $("#mic-sel").onchange = (e) => {
+    prefSet("mic", e.target.value || null);
+    dlog("mic", `選択: ${e.target.selectedOptions[0]?.textContent || ""}`);
+    if (voice.on) { stopVoice(); startVoice(); }
+  };
+  fillMicSelect();
+  if ($("#copy-url")) $("#copy-url").onclick = () => navigator.clipboard.writeText(location.href).then(() => toast("URL をコピーしました"), () => toast("コピーできませんでした", true));
   $("#voice-help-btn").onclick = (e) => openVoiceHelp(e.currentTarget);
   $("#diag").ontoggle = (e) => prefSet("diag-open", e.target.open ? "1" : null);
   $("#diag-copy").onclick = () => navigator.clipboard.writeText(diagText()).then(() => toast("診断をコピーしました"), () => toast("コピーできませんでした", true));
@@ -711,6 +720,41 @@ function scoreClass(c, v) {
   return far < 0.25 ? " s-ok" : far < 0.75 ? " s-near" : " s-far";
 }
 
+/** Score cell: one button per scale value (the current one is filled). A click records it. */
+function scoreCell(c, it, key) {
+  const m = latest(it, key);
+  const n = measOf(it, key).length;
+  const cur = m ? m.value : null;
+  const tip = m
+    ? [m.provisional ? PROV_TEXT : "", [m.date, methodLabel(m.method), m.note].filter(Boolean).join(" · "), `履歴 ${n} 件`].filter(Boolean).join("\n")
+    : "";
+  const btns = c.scale.map((x) => {
+    const on = cur === x.value;
+    return `<button type="button" class="pick${on ? " on" + scoreClass(c, x.value) : ""}${on && m.provisional ? " prov" : ""}" data-no="${it.no}" data-key="${esc(key)}" data-v="${esc(x.value)}" title="${esc(`${x.value} ${x.label || ""}`)}">${esc(x.value)}</button>`;
+  }).join("");
+  const odd = m && !c.scale.some((x) => x.value === cur) ? `<span class="odd">${esc(fmtVal(cur))}</span>` : "";
+  const hist = n ? `<button type="button" class="hist-btn" data-no="${it.no}" data-key="${esc(key)}" title="${esc(tip)}\n（押すと履歴・直す・消す）">${n}×</button>` : "";
+  return `<span class="picks">${btns}</span>${odd}${hist}`;
+}
+function bindScoreCells(root) {
+  root.querySelectorAll("button.pick").forEach((b) => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const no = Number(b.dataset.no), key = b.dataset.key, v = Number(b.dataset.v);
+      select(no, false);
+      if (voice.on) setCursor(no, false);
+      const m = latest(itemByNo(no), key);
+      if (m && m.value === v && !m.provisional) return;   // already this value
+      addMeasurement(no, key, v, { method: "feel" });
+      renderTable();
+      flashRow(no);
+    };
+  });
+  root.querySelectorAll("button.hist-btn").forEach((b) => {
+    b.onclick = (e) => { e.stopPropagation(); openEditor(Number(b.dataset.no), b.dataset.key, b); };
+  });
+}
+
 function renderScoreTable() {
   const c = state.campaign;
   const vids = variantIds(c);
@@ -724,8 +768,8 @@ function renderScoreTable() {
   const rows = (c.items || []).map((it) => {
     const keys = itemKeys(c, it);
     const cells = keys[0] === ALL && vids[0] !== ALL
-      ? `<td class="c-first meas sc${scoreClass(c, latest(it, ALL)?.value)}" colspan="${vids.length}">${measInput(it, ALL)}<span class="lbl">全列共通</span></td>`
-      : vids.map((k) => `<td class="c-first meas sc${scoreClass(c, latest(it, k)?.value)}">${measInput(it, k)}</td>`).join("");
+      ? `<td class="c-first meas sc" colspan="${vids.length}">${scoreCell(c, it, ALL)}<span class="lbl">全列共通</span></td>`
+      : vids.map((k) => `<td class="c-first meas sc">${scoreCell(c, it, k)}</td>`).join("");
     const tip = [it.name, it.part, it.note].filter(Boolean).join("\n");
     return `<tr data-no="${it.no}" class="${state.selNo === it.no ? "sel" : ""}${voice.on && voice.cursor === it.no ? " cursor" : ""}">
       <td class="num">${esc(it.no)}</td>
@@ -738,19 +782,19 @@ function renderScoreTable() {
   wrap.innerHTML = `<div class="scale-bar"><span class="scale-title">${esc(c.scale_title || "点")}</span>${chips}</div>
     <table class="items score" style="width:${tableW}">${colgroup}<thead><tr>${head}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${cols.length}" class="empty">項目なし</td></tr>`}</tbody></table>
-    <div class="legend">点: マスをクリックして数を入れ、Enter で記録（↑↓ で 1 ずつ）。ダブルクリックで履歴。声なら列を選んで数を言う。</div>`;
+    <div class="legend">点: 数のボタンを押すと記録して、すぐ保存する（色の付いたボタン ＝ 今の点）。押し直すと置き換わり、前の点は履歴に残る。「1×」「2×」で履歴を開いて直す・消す。声なら列を選んで数を言う。</div>`;
   wrap.querySelectorAll("img[data-thumb]").forEach((img) => {
     state.backend.imageUrl(c.id, img.dataset.thumb).then((u) => { img.src = u; }, () => img.remove());
   });
   wrap.querySelectorAll("tbody tr[data-no]").forEach((tr) => {
     tr.onclick = (e) => {
-      if (e.target.closest(".meas-in")) return;
+      if (e.target.closest("button")) return;
       const no = Number(tr.dataset.no);
       select(no, false);
       if (voice.on) setCursor(no, false);
     };
   });
-  bindMeasInputs(wrap);
+  bindScoreCells(wrap);
   bindColGrips();
 }
 
@@ -995,7 +1039,7 @@ function openEditor(no, key, anchor) {
 function refreshItems() {
   const key = popAnchor?.dataset.key, no = popAnchor?.dataset.no;
   renderTable();
-  if (popAnchor) popAnchor = document.querySelector(`.meas-in[data-no="${no}"][data-key="${CSS.escape(key)}"]`) || popAnchor;
+  if (popAnchor) popAnchor = document.querySelector(`:is(.meas-in, .hist-btn)[data-no="${no}"][data-key="${CSS.escape(key)}"]`) || popAnchor;
 }
 
 /* ---------- voice entry (Web Speech API) ---------- */
@@ -1109,9 +1153,10 @@ const diag = {
   netErrors: 0,
   lastError: "",
   explain: "",         // plain-language diagnosis shown in the panel
-  meter: null,         // {stream, ctx, raf}
+  meter: null,         // {ctx, raf}
   maxDb: -Infinity,
-  device: "",
+  device: "",          // label of the mic the page opened
+  recMic: "",          // what the recognizer listens to
 };
 const ERROR_HELP = {
   network: "音声認識サービスに接続できません。Chrome は Google、Edge は Microsoft のクラウドで認識します。インターネット接続を確認してください。Vivaldi・Brave・Opera など Chrome / Edge 以外の Chromium 系ブラウザはこのサービスを使えないため、Chrome か Edge で開いてください。",
@@ -1161,7 +1206,8 @@ function renderDiag() {
   info.innerHTML = `
     <div><b>エンジン</b> ${esc(engineName())} · <b>ブラウザ</b> ${esc(BROWSER.name)}${BROWSER.brands.length ? `（${esc(BROWSER.brands.join(", "))}）` : ""} · <b>安全な接続</b> ${window.isSecureContext ? "はい" : "いいえ"}</div>
     <div><b>入力デバイス</b> ${esc(diag.device || "（音声入力をオンにすると表示）")} · <b>再起動</b> ${diag.restarts} 回 · <b>最大レベル</b> ${Number.isFinite(diag.maxDb) ? diag.maxDb.toFixed(0) + " dBFS" : "—"}</div>
-    <div class="meta">音声認識は OS / ブラウザの既定のマイクを使います（ページからは選べません）。変更は Windows の設定 > システム > サウンド > 入力、または Chrome / Edge の設定 > プライバシーとセキュリティ > サイトの設定 > マイク。</div>
+    <div><b>認識が聞くマイク</b> ${esc(diag.recMic || "（音声入力をオンにすると表示）")}</div>
+    <div class="meta">マイクはツールバーの「マイク」で選べます。選んだマイクを認識に渡せないブラウザでは、認識はブラウザ・OS の既定のマイクで聞きます（変更は Windows の設定 > システム > サウンド > 入力、または Chrome / Edge の設定 > プライバシーとセキュリティ > サイトの設定 > マイク）。</div>
     ${diag.explain ? `<div class="diag-explain">${esc(diag.explain)}</div>` : ""}`;
   const box = $("#diag-log");
   if (box) {
@@ -1174,62 +1220,89 @@ function diagText() {
   return `fit-lab 音声の診断\n${info}\nUA: ${navigator.userAgent}\n\n` + diag.log.map((e) => `${e.t}  ${e.ev}${e.detail ? "  " + e.detail : ""}`).join("\n");
 }
 
-async function startMeter() {
-  stopMeter();
-  if (!navigator.mediaDevices?.getUserMedia) { dlog("meter", "getUserMedia なし"); return; }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    if (!voice.on) { stream.getTracks().forEach((t) => t.stop()); return; }
-    const track = stream.getAudioTracks()[0];
-    diag.device = track?.label || "（名前なし）";
-    try {
-      const devs = await navigator.mediaDevices.enumerateDevices();
-      const def = devs.find((d) => d.kind === "audioinput" && d.deviceId === "default");
-      if (def && def.label && def.label !== diag.device) diag.device += `（既定: ${def.label}）`;
-    } catch { /* ignore */ }
-    dlog("mic", `getUserMedia OK: ${diag.device}`);
-    const ctx = new AudioContext();
-    const src = ctx.createMediaStreamSource(stream);
-    const an = ctx.createAnalyser();
-    an.fftSize = 1024;
-    src.connect(an);   // analyser only; nothing is connected to the speakers
-    const buf = new Float32Array(an.fftSize);
-    const m = { stream, ctx, raf: 0 };
-    diag.meter = m;
-    let lastLog = 0;
-    const tick = () => {
-      an.getFloatTimeDomainData(buf);
-      let sum = 0;
-      for (const v of buf) sum += v * v;
-      const db = 20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-9);
-      if (db > diag.maxDb) diag.maxDb = db;
-      const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
-      document.querySelectorAll(".meter-bar").forEach((b) => (b.style.width = pct + "%"));
-      const lbl = $("#meter-db"); if (lbl) lbl.textContent = `${db.toFixed(0)} dBFS`;
-      const now = performance.now();
-      if (now - lastLog > 1000) { lastLog = now; renderDiag(); }
-      m.raf = requestAnimationFrame(tick);
-    };
-    tick();
-  } catch (err) {
-    diag.device = `取得できません（${err.name}）`;
-    dlog("mic", `getUserMedia 失敗: ${err.name} ${err.message}`);
-    if (err.name === "NotAllowedError") setExplain(ERROR_HELP["not-allowed"]);
-    else if (err.name === "NotFoundError" || err.name === "NotReadableError") setExplain(ERROR_HELP["audio-capture"]);
+/** Fill the toolbar's mic picker from the audio inputs (names appear once the site may use the mic). */
+async function fillMicSelect() {
+  const sel = $("#mic-sel");
+  if (!sel || !navigator.mediaDevices?.enumerateDevices) return;
+  let devs = [];
+  try { devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput"); } catch { /* ignore */ }
+  const want = prefGet("mic", "");
+  const def = devs.find((d) => d.deviceId === "default");
+  const real = devs.filter((d) => d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications");
+  const clean = (l) => l.replace(/^(既定|Default)\s*-\s*/i, "");
+  const opts = [`<option value="">既定のマイク${def?.label ? `（${esc(clean(def.label))}）` : ""}</option>`]
+    .concat(real.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || `マイク ${i + 1}`)}</option>`));
+  if (!real.some((d) => d.label)) opts.push(`<option value="" disabled>（名前は「音声入力」を押してマイクを許可すると出ます）</option>`);
+  sel.innerHTML = opts.join("");
+  sel.value = real.some((d) => d.deviceId === want) ? want : "";
+}
+if (navigator.mediaDevices?.addEventListener) navigator.mediaDevices.addEventListener("devicechange", () => fillMicSelect());
+
+/** Open the mic chosen in the picker (falls back to the default one if it is gone). */
+async function openMic() {
+  const id = prefGet("mic", "");
+  if (id) {
+    try { return await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: id } } }); } catch (err) {
+      if (err.name !== "OverconstrainedError" && err.name !== "NotFoundError") throw err;
+      dlog("mic", `選んだマイクが見つかりません（${err.name}）。既定のマイクを使います`);
+      toast("選んだマイクが見つからないので、既定のマイクを使います", true);
+      prefSet("mic", null);
+    }
   }
+  return navigator.mediaDevices.getUserMedia({ audio: true });
+}
+
+/** Can SpeechRecognition.start() take a MediaStreamTrack (listen to the chosen mic)? Older engines ignore the argument. */
+let trackInput = null;
+function speechTakesTrack(SpeechRec) {
+  if (trackInput != null) return trackInput;
+  const r = new SpeechRec();
+  try { r.start(1); trackInput = false; try { r.abort(); } catch { /* ignore */ } } catch (err) { trackInput = err instanceof TypeError; }
+  dlog("engine", trackInput ? "start(track) に対応（選んだマイクで認識）" : "start(track) に未対応（認識は既定のマイク）");
+  return trackInput;
+}
+
+function startMeter(stream) {
+  stopMeter();
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(stream);
+  const an = ctx.createAnalyser();
+  an.fftSize = 1024;
+  src.connect(an);   // analyser only; nothing is connected to the speakers
+  const buf = new Float32Array(an.fftSize);
+  const m = { ctx, raf: 0 };
+  diag.meter = m;
+  let lastLog = 0, loudUntil = 0;
+  const tick = () => {
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const db = 20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-9);
+    if (db > diag.maxDb) diag.maxDb = db;
+    const pct = Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+    document.querySelectorAll(".meter-bar").forEach((b) => (b.style.width = pct + "%"));
+    const lbl = $("#meter-db"); if (lbl) lbl.textContent = `${db.toFixed(0)} dBFS`;
+    const now = performance.now();
+    if (db > -45) loudUntil = now + 400;   // hold briefly so the label does not flicker between syllables
+    const loud = now < loudUntil;
+    const lv = $("#mic-level"); if (lv) lv.classList.toggle("loud", loud);
+    const st = $("#mic-state"); if (st) st.textContent = loud ? "音あり" : "静か";
+    if (now - lastLog > 1000) { lastLog = now; renderDiag(); }
+    m.raf = requestAnimationFrame(tick);
+  };
+  tick();
 }
 function stopMeter() {
   const m = diag.meter;
   diag.meter = null;
-  if (!m) return;
-  cancelAnimationFrame(m.raf);
-  m.stream.getTracks().forEach((t) => t.stop());
-  m.ctx.close().catch(() => {});
+  if (m) { cancelAnimationFrame(m.raf); m.ctx.close().catch(() => {}); }
   document.querySelectorAll(".meter-bar").forEach((b) => (b.style.width = "0%"));
   const lbl = $("#meter-db"); if (lbl) lbl.textContent = "—";
+  const lv = $("#mic-level"); if (lv) lv.classList.remove("loud");
+  const st = $("#mic-state"); if (st) st.textContent = "オフ";
 }
 
-function startVoice() {
+async function startVoice() {
   const SpeechRec = speechRecCtor();
   if (!SpeechRec) {
     voice.status = "このブラウザは音声認識に対応していません（Chrome / Edge を使ってください）";
@@ -1245,12 +1318,52 @@ function startVoice() {
   dlog("voice", `オン（${engineName()}, ${BROWSER.name}, lang ja-JP, continuous, interimResults）`);
   if (!BROWSER.ok) setExplain(`このブラウザ（${BROWSER.name}）では音声認識が動かない可能性が高いです。Web Speech の認識は Chrome（Google）と Edge（Microsoft）のクラウドサービスで動き、Vivaldi・Brave・Opera などは使えません。Chrome か Edge で開いてください。`);
 
+  voice.on = true;
+  voice.status = "マイクを準備中…";
+  const token = {};
+  voice.token = token;
+  renderVoiceUi();
+  const alive = () => voice.on && voice.token === token;
+  let track = null;
+  try {
+    const stream = await openMic();
+    if (!alive()) { stream.getTracks().forEach((t) => t.stop()); return; }
+    voice.stream = stream;
+    track = stream.getAudioTracks()[0] || null;
+    diag.device = track?.label || "（名前なし）";
+    dlog("mic", `getUserMedia OK: ${diag.device}`);
+    startMeter(stream);
+    fillMicSelect();
+    track?.addEventListener("ended", () => {
+      if (voice.stream !== stream) return;
+      voice.status = "マイクが外れました。つなぎ直して「音声入力」を押してください";
+      toast("マイクが外れたので音声入力を停止しました", true);
+      stopVoice();
+    });
+  } catch (err) {
+    diag.device = `取得できません（${err.name}）`;
+    dlog("mic", `getUserMedia 失敗: ${err.name} ${err.message}`);
+    if (!alive()) return;
+    if (err.name === "NotAllowedError") {
+      setExplain(ERROR_HELP["not-allowed"]);
+      voice.status = ERROR_HELP["not-allowed"];
+      toast("マイクが許可されていません", true);
+      stopVoice();
+      return;
+    }
+    if (err.name === "NotFoundError" || err.name === "NotReadableError") setExplain(ERROR_HELP["audio-capture"]);
+  }
+  const useTrack = !!track && speechTakesTrack(SpeechRec);
+  diag.recMic = useTrack ? diag.device : "ブラウザ・OS の既定のマイク";
+  if (!useTrack && prefGet("mic", "")) setExplain("このブラウザは、選んだマイクを音声認識に渡せません。認識はブラウザ・OS の既定のマイクで聞きます（レベルの表示は選んだマイク）。既定のマイクは Windows の設定 > システム > サウンド > 入力 で変えられます。");
+
   const rec = new SpeechRec();
   rec.lang = "ja-JP";
   rec.continuous = true;
   rec.interimResults = true;
   rec.maxAlternatives = 3;
   const mine = () => voice.on && voice.rec === rec;
+  const begin = () => (useTrack ? rec.start(track) : rec.start());
   rec.onstart = () => { diag.running = true; diag.startedAt = Date.now(); diag.heardSound = false; dlog("start"); };
   rec.onaudiostart = () => dlog("audiostart");
   rec.onsoundstart = () => { diag.heardSound = true; dlog("soundstart"); };
@@ -1308,24 +1421,23 @@ function startVoice() {
     dlog("restart", `#${diag.restarts}（${delay} ms 後）`);
     setTimeout(() => {
       if (!mine() || diag.running) return;
-      try { rec.start(); } catch (err) { dlog("start 失敗", `${err.name} ${err.message}`); }
+      try { begin(); } catch (err) { dlog("start 失敗", `${err.name} ${err.message}`); }
     }, delay);
   };
   voice.rec = rec;
-  voice.on = true;
   voice.status = "";
   if (voice.cursor == null || !itemByNo(voice.cursor)) voice.cursor = state.selNo ?? (state.campaign.items || [])[0]?.no ?? null;
-  try { rec.start(); dlog("start() 呼び出し"); } catch (err) { voice.status = String(err.message || err); dlog("start 失敗", `${err.name} ${err.message}`); }
-  startMeter();
+  try { begin(); dlog("start() 呼び出し", `マイク: ${diag.recMic}`); } catch (err) { voice.status = String(err.message || err); dlog("start 失敗", `${err.name} ${err.message}`); }
   renderVoiceUi();
   if (voice.cursor != null) setCursor(voice.cursor);
 }
 function stopVoice() {
   const rec = voice.rec;
   const wasOn = voice.on;
-  voice.on = false; voice.rec = null; voice.interim = ""; voice.pending = null;
+  voice.on = false; voice.rec = null; voice.interim = ""; voice.pending = null; voice.token = null;
   if (rec) { try { rec.abort(); } catch { /* ignore */ } }
   stopMeter();
+  if (voice.stream) { voice.stream.getTracks().forEach((t) => t.stop()); voice.stream = null; }
   if (wasOn) dlog("voice", "オフ");
   clearTimeout(voice.saveTimer);
   if (state.dirty) save();

@@ -53,7 +53,8 @@ UI labels are Japanese; the data keeps English keys (`kind: "hole"` → 穴, `me
   - Double-click a measured cell for its history (edit date / method / note / provisional, delete entries). The cell shows the latest value (by date, then insertion order).
   - Provisional values (`provisional: true`, e.g. read from a voice memo, not yet confirmed) are shown in yellow italics, with a tooltip and a legend entry.
   - Click a row to highlight its callout in the image panel (switching image if needed); click a callout to select its row.
-  - Layout: drag the bar between the table and the image panel (default image panel ≈ 33 %), drag header borders to resize columns; double-click either to reset. Widths are remembered per browser (localStorage). Below 1000 px the image panel stacks under the table. Images are scaled to fit the panel.
+  - Layout: the image panel is on the left of the table. Drag the bar between them (default image panel ≈ 33 %), drag header borders to resize columns; double-click either to reset. Widths are remembered per browser (localStorage). Below 1000 px the image panel stacks under the table. Images are scaled to fit the panel.
+  - **Score campaigns** (the campaign has a `scale`): points on a fixed scale (e.g. fit 1–5) instead of measurements. No CAD / Δ columns or step selector; one points cell per variant. The scale's meanings are listed above the table, and cells are shaded green near the middle of the scale and orange towards the ends. Values show as integers and ↑ / ↓ step by 1. A row can show a small picture at its left (the item's `thumb`). A score campaign with no `images` hides the image panel.
   - The variants and their parameters are in a collapsible バリアント section below the table and on the summary tab.
   - **保存** (or Ctrl+S) writes the whole campaign. The status label shows unsaved changes; leaving the page with unsaved edits asks first.
   - **CSV 出力** — long format, one row per measurement (plus empty rows for unmeasured cells), UTF-8 with BOM for Excel.
@@ -126,6 +127,11 @@ Context: the **current variant** (toolbar バリアント, or by voice) and a **
     { "id": "img01", "file": "images/img01.png", "caption": "…", "width": 1600, "height": 1200 }
   ],
 
+  // optional: a score campaign (points on a fixed scale instead of measurements against CAD)
+  "scale_title": "fit",                   // shown before the scale above the table
+  "scale": [ { "value": 1, "label": "too loose" }, { "value": 3, "label": "just right" }, { "value": 5, "label": "too tight" } ],
+  "variant_label": "thread",              // optional: the toolbar's name for the variant selector (default バリアント)
+
   "items": [
     {
       "no": 1,                           // unique integer, shown on the callout
@@ -137,7 +143,9 @@ Context: the **current variant** (toolbar バリアント, or by voice) and a **
       "unit": "mm",
       "cad": { "V1": 8.30, "V2": 8.35, "V3": 8.40 },   // per variant, or { "*": 26.78 } = same for all variants
       "mate": { "name": "magnet 8x4x2", "value": 8.0 }, // optional: the mating part's size
+      "range": [1, 5],                   // optional: values voice input accepts without confirming (scores, lengths with no CAD)
       "image": "img01",                  // optional: images[].id
+      "thumb": "images/thumbs/01.webp",  // optional: a small picture shown at the left of the row (score campaigns)
       "annotation": {                    // optional; coordinates normalised 0..1 of the image (x right, y down)
         "type": "dim",                   // "dim": two points, dimension line with arrows
         "points": [[0.41, 0.52], [0.58, 0.52]],

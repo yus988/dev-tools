@@ -100,6 +100,10 @@ function variantIds(c) {
   const v = (c.variants || []).map((x) => x.id).filter(Boolean);
   return v.length ? v : [ALL];
 }
+/** Score campaigns (a "scale" list): values are points on a fixed scale, not measurements against CAD. */
+const isScore = (c) => Array.isArray(c?.scale) && c.scale.length > 0;
+const scaleRange = (c) => { const v = c.scale.map((x) => x.value).filter(isNum); return [Math.min(...v), Math.max(...v)]; };
+const fmtVal = (v) => (isNum(v) ? (isScore(state.campaign) ? String(Math.round(v * 100) / 100) : v.toFixed(2)) : "");
 /** Variant keys an item is measured under: ["*"] for shared-CAD items, else the campaign variants. */
 function itemKeys(c, it) {
   return ALL in (it.cad || {}) ? [ALL] : variantIds(c);
@@ -498,10 +502,11 @@ function markDirty() {
 /* ---------- layout prefs: splitter + column widths ---------- */
 const COLS = ["no", "name", "part", "kind", "dir", "mate"];
 const VCOLS = ["cad", "meas", "d"];
+const SCOLS = ["no", "thumb", "sname", "spart"];   // score campaigns: fixed columns; one "score" column per variant
 function applyColWidths() {
   const w = prefJson("colw", {});
   const root = document.documentElement.style;
-  for (const k of [...COLS, ...VCOLS]) {
+  for (const k of [...COLS, ...VCOLS, ...SCOLS, "score"]) {
     if (isNum(w[k])) root.setProperty(`--w-${k}`, w[k] + "px"); else root.removeProperty(`--w-${k}`);
   }
 }
@@ -520,7 +525,7 @@ function bindSplitter() {
     const rect = split.getBoundingClientRect();
     let pct = null;
     bar.onpointermove = (ev) => {
-      pct = Math.min(75, Math.max(15, ((rect.right - ev.clientX) / rect.width) * 100));
+      pct = Math.min(75, Math.max(15, ((ev.clientX - rect.left) / rect.width) * 100));   // the image pane is on the left
       split.style.setProperty("--img-w", pct.toFixed(1) + "%");
     };
     bar.onpointerup = () => {
@@ -567,11 +572,13 @@ function viewItems() {
   const vids = variantIds(c).filter((v) => v !== ALL);
   if (!voice.variant || ![...vids, ALL].includes(voice.variant)) voice.variant = vids[0] || ALL;
   const step = prefGet("step", "0.01");
+  const score = isScore(c);
+  const noPane = score && !(c.images || []).length;
   const varOpts = [...vids, ALL].map((v) => `<option value="${esc(v)}"${v === voice.variant ? " selected" : ""}>${v === ALL ? "共通" : esc(v)}</option>`).join("");
   $("#view").innerHTML = `<div class="campaign">${campaignChrome("items")}
     <div class="toolbar">
-      <label title="↑↓・ホイールの刻み（Shift で 10 倍）">刻み <select id="step-sel">${["0.01", "0.05", "0.1"].map((s) => `<option${s === step ? " selected" : ""}>${s}</option>`).join("")}</select></label>
-      <label title="音声入力で値を入れるバリアント">バリアント <select id="var-sel">${varOpts}</select></label>
+      ${score ? "" : `<label title="↑↓・ホイールの刻み（Shift で 10 倍）">刻み <select id="step-sel">${["0.01", "0.05", "0.1"].map((s) => `<option${s === step ? " selected" : ""}>${s}</option>`).join("")}</select></label>`}
+      <label title="音声入力で値を入れる列（「ブイ1」などで切り替え）">${esc(c.variant_label || "バリアント")} <select id="var-sel">${varOpts}</select></label>
       <button type="button" id="voice-btn" class="voice-btn" title="マイクで連続入力（Chrome / Edge）"></button>
       <button type="button" id="voice-help-btn" class="small help-btn" title="音声コマンドの一覧">?</button>
       <span class="mini-meter" title="マイクの入力レベル"><span class="meter-bar"></span></span>
@@ -586,11 +593,11 @@ function viewItems() {
         <pre class="diag-log" id="diag-log"></pre>
       </div>
     </details>
-    <div class="split"><div class="table-wrap" id="table-wrap"></div><div class="splitter" title="ドラッグで幅を変更（ダブルクリックで既定に戻す）"></div><aside class="image-pane" id="image-pane"></aside></div></div>`;
+    <div class="split${noPane ? " no-pane" : ""}"><div class="table-wrap" id="table-wrap"></div><div class="splitter" title="ドラッグで幅を変更（ダブルクリックで既定に戻す）"></div><aside class="image-pane" id="image-pane"></aside></div></div>`;
   renderTable();
   bindSplitter();
   renderImage();
-  $("#step-sel").onchange = (e) => prefSet("step", e.target.value);
+  if ($("#step-sel")) $("#step-sel").onchange = (e) => prefSet("step", e.target.value);
   $("#var-sel").onchange = (e) => { voice.variant = e.target.value; voice.pending = null; renderLive(); };
   $("#readback").onchange = (e) => prefSet("readback", e.target.checked ? "1" : null);
   $("#voice-btn").onclick = () => (voice.on ? stopVoice() : startVoice());
@@ -608,7 +615,7 @@ function measInput(it, key) {
   const tip = m
     ? [m.provisional ? PROV_TEXT : "", [m.date, methodLabel(m.method), m.by ? `測定者: ${byLabel(m.by)}` : ""].filter(Boolean).join(" · "), m.note, n > 1 ? `履歴 ${n} 件` : ""].filter(Boolean).join("\n")
     : "";
-  const val = m && isNum(m.value) ? m.value.toFixed(2) : "";
+  const val = m ? fmtVal(m.value) : "";
   return `<span class="meas-cell">${n > 1 ? `<span class="hist">${n}×</span>` : ""}<input type="text" class="meas-in${m ? " has" : ""}${m?.provisional ? " prov" : ""}" data-no="${it.no}" data-key="${esc(key)}" value="${val}" placeholder="＋" inputmode="decimal" autocomplete="off" spellcheck="false" ${tip ? ` title="${esc(tip)}"` : ""}></span>`;
 }
 
@@ -617,6 +624,12 @@ const itemByNo = (no) => (state.campaign.items || []).find((x) => x.no === no);
 const norm2 = (s) => { const v = parseFloat(s); return s === "" || !Number.isFinite(v) ? String(s).trim() : v.toFixed(2); };
 
 function stepInput(inp, dir, coarse) {
+  if (isScore(state.campaign)) {
+    const [lo, hi] = scaleRange(state.campaign);
+    const v = parseFloat(inp.value);
+    inp.value = String(Math.min(hi, Math.max(lo, Number.isFinite(v) ? Math.round(v) + dir : Math.round((lo + hi) / 2))));
+    return;
+  }
   const step = Number(prefGet("step", "0.01")) * (coarse ? 10 : 1);
   const it = itemByNo(Number(inp.dataset.no));
   let v = parseFloat(inp.value);
@@ -691,8 +704,59 @@ function flashRow(no) {
   tr.classList.add("flash");
 }
 
+function scoreClass(c, v) {
+  if (!isNum(v)) return "";
+  const [lo, hi] = scaleRange(c);
+  const far = Math.abs(v - (lo + hi) / 2) / ((hi - lo) / 2 || 1);
+  return far < 0.25 ? " s-ok" : far < 0.75 ? " s-near" : " s-far";
+}
+
+function renderScoreTable() {
+  const c = state.campaign;
+  const vids = variantIds(c);
+  const vmeta = Object.fromEntries((c.variants || []).map((v) => [v.id, v]));
+  const grip = (k) => `<span class="col-grip" data-col="${k}" title="ドラッグで列幅を変更（ダブルクリックで既定）"></span>`;
+  const cols = [...SCOLS, ...vids.map(() => "score")];
+  const colgroup = `<colgroup>${cols.map((k) => `<col style="width:var(--w-${k})">`).join("")}</colgroup>`;
+  const tableW = `calc(${cols.map((k) => `var(--w-${k})`).join(" + ")})`;
+  const head = [["no", "No"], ["thumb", "絵"], ["sname", "名称"], ["spart", "説明"]].map(([k, t]) => `<th>${t}${grip(k)}</th>`).join("")
+    + vids.map((v, i) => `<th class="vg sc" title="${esc(vmeta[v]?.label || "")}">${v === ALL ? "全共通" : esc(v)}<span class="vsub">${esc(vmeta[v]?.label || "")}</span>${i === 0 ? grip("score") : ""}</th>`).join("");
+  const rows = (c.items || []).map((it) => {
+    const keys = itemKeys(c, it);
+    const cells = keys[0] === ALL && vids[0] !== ALL
+      ? `<td class="c-first meas sc${scoreClass(c, latest(it, ALL)?.value)}" colspan="${vids.length}">${measInput(it, ALL)}<span class="lbl">全列共通</span></td>`
+      : vids.map((k) => `<td class="c-first meas sc${scoreClass(c, latest(it, k)?.value)}">${measInput(it, k)}</td>`).join("");
+    const tip = [it.name, it.part, it.note].filter(Boolean).join("\n");
+    return `<tr data-no="${it.no}" class="${state.selNo === it.no ? "sel" : ""}${voice.on && voice.cursor === it.no ? " cursor" : ""}">
+      <td class="num">${esc(it.no)}</td>
+      <td class="thumb">${it.thumb ? `<img alt="" data-thumb="${esc(it.thumb)}">` : ""}</td>
+      <td title="${esc(tip)}">${esc(it.name)}${it.note ? " ✎" : ""}</td>
+      <td class="wrap" title="${esc(it.part || "")}">${esc(it.part || "")}</td>${cells}</tr>`;
+  }).join("");
+  const chips = c.scale.map((x) => `<span class="chip${scoreClass(c, x.value)}"><b>${esc(x.value)}</b> ${esc(x.label || "")}</span>`).join("");
+  const wrap = $("#table-wrap");
+  wrap.innerHTML = `<div class="scale-bar"><span class="scale-title">${esc(c.scale_title || "点")}</span>${chips}</div>
+    <table class="items score" style="width:${tableW}">${colgroup}<thead><tr>${head}</tr></thead>
+    <tbody>${rows || `<tr><td colspan="${cols.length}" class="empty">項目なし</td></tr>`}</tbody></table>
+    <div class="legend">点: マスをクリックして数を入れ、Enter で記録（↑↓ で 1 ずつ）。ダブルクリックで履歴。声なら列を選んで数を言う。</div>`;
+  wrap.querySelectorAll("img[data-thumb]").forEach((img) => {
+    state.backend.imageUrl(c.id, img.dataset.thumb).then((u) => { img.src = u; }, () => img.remove());
+  });
+  wrap.querySelectorAll("tbody tr[data-no]").forEach((tr) => {
+    tr.onclick = (e) => {
+      if (e.target.closest(".meas-in")) return;
+      const no = Number(tr.dataset.no);
+      select(no, false);
+      if (voice.on) setCursor(no, false);
+    };
+  });
+  bindMeasInputs(wrap);
+  bindColGrips();
+}
+
 function renderTable() {
   const c = state.campaign;
+  if (isScore(c)) return renderScoreTable();
   const vids = variantIds(c);
   const vmeta = Object.fromEntries((c.variants || []).map((v) => [v.id, v]));
   const grip = (k) => `<span class="col-grip" data-col="${k}" title="ドラッグで列幅を変更（ダブルクリックで既定）"></span>`;
@@ -959,7 +1023,7 @@ function openVoiceHelp(anchor) {
   p.style.top = r.bottom + 4 + "px";
 }
 const speechRecCtor = () => window.SpeechRecognition || window.webkitSpeechRecognition;
-const fmtV = (v) => (isNum(v) ? v.toFixed(2) : String(v));
+const fmtV = (v) => (isNum(v) ? fmtVal(v) : String(v));
 
 function renderVoiceUi() {
   const btn = $("#voice-btn");

@@ -53,7 +53,8 @@ campaign・画像・保存は、そのままユーザーのディスクのその
   - 実測のセルをダブルクリックすると履歴が出る（日付・方法・メモ・仮の編集、記録の削除）。セルには最新の値（日付の順、同じ日なら追加した順）を出す
   - 仮の値（`provisional: true`。例: 音声メモから読んだ、まだ確かめていない値）は黄色の斜体で出し、ツールチップと凡例を付ける
   - 行をクリックすると、画像の欄でその注記が強調される（必要なら画像も切り替わる）。注記をクリックすると、その行が選ばれる
-  - 配置: 表と画像の欄の間のバーをドラッグ（画像の欄の既定 ≈ 33 %）、見出しの境目をドラッグで列の幅を変える。どちらもダブルクリックで元に戻す。幅はブラウザごとに覚える（localStorage）。1000 px より狭いと、画像の欄は表の下に並ぶ。画像は欄に収まるように縮める
+  - 配置: 画像の欄は表の左。表と画像の欄の間のバーをドラッグ（画像の欄の既定 ≈ 33 %）、見出しの境目をドラッグで列の幅を変える。どちらもダブルクリックで元に戻す。幅はブラウザごとに覚える（localStorage）。1000 px より狭いと、画像の欄は表の下に並ぶ。画像は欄に収まるように縮める
+  - **点数の表**（campaign に `scale` がある時）: 寸法でなく、決まった段階の点（例 はまり具合 1〜5）を付ける表。CAD と Δ の欄・刻みを出さず、列ごとに点の欄が 1 つ。表の上に点の意味（`scale`）を並べ、点の欄は真ん中の点に近いほど緑、離れるほど橙で塗る。値は整数のまま出し、↑↓ は 1 ずつ。各行の左に小さな絵（項目の `thumb`）を出せる。画像（`images`）が無い点数の表は、画像の欄を出さない
   - variant とその値は、表の下の折りたためるバリアントの欄と、集計のタブにある
   - **保存**（または Ctrl+S）で campaign 全体を書く。未保存の変更は状態の表示に出る。未保存の編集があるままページを離れようとすると、先に確認する
   - **CSV 出力** — 縦長の形式で、測定値ごとに 1 行（未測定のセルは空の行）。Excel 用に BOM 付きの UTF-8
@@ -126,6 +127,11 @@ campaign・画像・保存は、そのままユーザーのディスクのその
     { "id": "img01", "file": "images/img01.png", "caption": "…", "width": 1600, "height": 1200 }
   ],
 
+  // optional: a score campaign (points on a fixed scale instead of measurements against CAD)
+  "scale_title": "はまり具合",            // shown before the scale above the table
+  "scale": [ { "value": 1, "label": "ゆるすぎ" }, { "value": 3, "label": "ちょうどいい" }, { "value": 5, "label": "きつすぎ" } ],
+  "variant_label": "糸",                  // optional: the toolbar's name for the variant selector (default バリアント)
+
   "items": [
     {
       "no": 1,                           // unique integer, shown on the callout
@@ -139,6 +145,7 @@ campaign・画像・保存は、そのままユーザーのディスクのその
       "mate": { "name": "magnet 8x4x2", "value": 8.0 }, // optional: the mating part's size
       "range": [1, 5],                   // optional: values voice input accepts without confirming (scores, lengths with no CAD)
       "image": "img01",                  // optional: images[].id
+      "thumb": "images/thumbs/01.webp",  // optional: a small picture shown at the left of the row (score campaigns)
       "annotation": {                    // optional; coordinates normalised 0..1 of the image (x right, y down)
         "type": "dim",                   // "dim": two points, dimension line with arrows
         "points": [[0.41, 0.52], [0.58, 0.52]],

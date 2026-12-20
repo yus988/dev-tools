@@ -33,6 +33,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse, urlsplit
 
+mimetypes.add_type("image/webp", ".webp")   # not in every Python's table (Windows)
+mimetypes.add_type("image/svg+xml", ".svg")
+
 SCHEMA = "fit-lab/1"
 APP_DIR = Path(__file__).resolve().parent
 APP_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/voice-parse.js": "voice-parse.js",
